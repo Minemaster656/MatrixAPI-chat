@@ -1,0 +1,25 @@
+[project]
+name = "matrixapi"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Minemaster656", email = "glebbasmanov123@gmail.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "aiohttp>=3.14.5",
+    "asyncio>=4.0.0",
+    "fastapi>=0.165.0",
+    "jinja2>=3.1.6",
+    "rich>=15.0.0",
+    "uvicorn>=0.54.0",
+    "websockets>=17.4",
+]
+
+[project.scripts]
+matrixapi = "matrixapi:main"
+
+[build-system]
+requires = ["uv_build>=0.13.1,<0.14.0"]
+build-backend = "uv_build"
