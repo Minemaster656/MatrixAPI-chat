@@ -22,6 +22,7 @@ class Settings(BaseSettings):
 
     session_cookie: str = "matrixapi_session"
     session_max_age: int = 60 * 60 * 24 * 30
+    session_https_only: bool = False
 
     avatar_max_bytes: int = 8 * 1024 * 1024
     avatar_size: int = 512

@@ -98,6 +98,12 @@ class Account(Base):
     def is_bot(self) -> bool:
         return self.kind == "bot"
 
+    @property
+    def avatar_url(self) -> str | None:
+        if not self.avatar_path:
+            return None
+        return f"/avatars/{self.avatar_path}"
+
 
 class Location(Base):
     """Локация мира. Визуальные параметры — прямо в модели."""

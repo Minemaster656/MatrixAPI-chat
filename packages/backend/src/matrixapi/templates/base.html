@@ -8,6 +8,26 @@
     {% block head %}{% endblock %}
   </head>
   <body class="{% block body_class %}{% endblock %}">
+    <header class="topbar">
+      <a class="brand" href="/">MatrixAPI</a>
+      <nav class="topnav">
+        {% if current_account %}
+          <a class="nav-user" href="/profile/{{ current_account.handle }}">
+            {% with account=current_account, size="sm" %}{% include "_avatar.html" %}{% endwith %}
+            <span>{{ current_account.display_name }}</span>
+          </a>
+          <a href="/settings">Настройки</a>
+          <form method="post" action="/logout" class="inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+            <button type="submit" class="link-button">Выйти</button>
+          </form>
+        {% else %}
+          <a href="/login">Вход</a>
+          <a class="button button-sm" href="/register">Регистрация</a>
+        {% endif %}
+      </nav>
+    </header>
+
     {% block body %}{% endblock %}
     {% block scripts %}{% endblock %}
   </body>

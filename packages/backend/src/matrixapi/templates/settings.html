@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+
+{% block title %}Настройки — MatrixAPI{% endblock %}
+
+{% block head %}
+  <style>
+    :root { --accent: {{ account.accent_color }}; }
+  </style>
+{% endblock %}
+
+{% block body %}
+  <main class="settings-page">
+    <h1>Настройки профиля</h1>
+
+    {% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
+    {% if saved == "profile" %}<div class="alert alert-ok">Профиль сохранён.</div>{% endif %}
+    {% if saved == "password" %}<div class="alert alert-ok">Пароль изменён.</div>{% endif %}
+
+    <section class="card">
+      <h2>Профиль</h2>
+      <form method="post" action="/settings/profile" enctype="multipart/form-data" class="form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+
+        <div class="avatar-row">
+          <div class="profile-avatar" style="--avatar-bg: {{ account.accent_color }}">
+            {% with account=account, size="lg" %}{% include "_avatar.html" %}{% endwith %}
+          </div>
+          <label class="field">
+            <span>Аватар</span>
+            <input type="file" name="avatar" accept="image/*" />
+            <small class="muted">Квадрат 512×512, WebP. Большое изображение обрежется по центру.</small>
+          </label>
+        </div>
+
+        <label class="field">
+          <span>Имя персонажа</span>
+          <input name="display_name" value="{{ account.display_name }}" maxlength="64" required />
+        </label>
+
+        <label class="field">
+          <span>Описание профиля</span>
+          <textarea name="bio" rows="4" maxlength="500">{{ account.bio }}</textarea>
+        </label>
+
+        <label class="field field-inline">
+          <span>Акцентный цвет</span>
+          <input type="color" name="accent_color" value="{{ account.accent_color }}" />
+        </label>
+
+        <button type="submit" class="button">Сохранить профиль</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>Смена пароля</h2>
+      <form method="post" action="/settings/password" class="form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+
+        <label class="field">
+          <span>Текущий пароль</span>
+          <input name="current_password" type="password" autocomplete="current-password" required />
+        </label>
+        <label class="field">
+          <span>Новый пароль</span>
+          <input
+            name="new_password"
+            type="password"
+            autocomplete="new-password"
+            minlength="8"
+            required
+          />
+        </label>
+        <label class="field">
+          <span>Новый пароль ещё раз</span>
+          <input
+            name="new_password_repeat"
+            type="password"
+            autocomplete="new-password"
+            minlength="8"
+            required
+          />
+        </label>
+
+        <button type="submit" class="button">Сменить пароль</button>
+      </form>
+    </section>
+  </main>
+{% endblock %}

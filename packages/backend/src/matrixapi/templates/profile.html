@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+
+{% block title %}{{ profile.display_name }} — MatrixAPI{% endblock %}
+
+{% block head %}
+  <style>
+    :root { --accent: {{ profile.accent_color }}; }
+  </style>
+{% endblock %}
+
+{% block body %}
+  <main class="profile-page">
+    <article class="card profile-card">
+      <header class="profile-head">
+        <div class="profile-avatar" style="--avatar-bg: {{ profile.accent_color }}">
+          {% with account=profile, size="xl" %}{% include "_avatar.html" %}{% endwith %}
+        </div>
+        <div class="profile-titles">
+          <h1>
+            {{ profile.display_name }}
+            {% if profile.is_bot %}<span class="badge badge-bot">бот</span>{% endif %}
+          </h1>
+          <p class="handle">@{{ profile.handle }}</p>
+          <p class="muted">
+            {% if profile.current_location %}
+              в локации: {{ profile.current_location.icon or "" }} {{ profile.current_location.name }}
+            {% else %}
+              вне локаций
+            {% endif %}
+            · с {{ profile.created_at.strftime("%d.%m.%Y") }}
+          </p>
+        </div>
+        {% if is_self %}
+          <a class="button button-ghost" href="/settings">Редактировать</a>
+        {% endif %}
+      </header>
+
+      {% if profile.is_bot %}
+        <p class="developer">
+          Разработчик:
+          {% if profile.developer %}
+            <a href="/profile/{{ profile.developer.handle }}">{{ profile.developer.display_name }}</a>
+            <span class="muted">@{{ profile.developer.handle }}</span>
+          {% else %}
+            <span class="muted">неизвестен</span>
+          {% endif %}
+        </p>
+      {% endif %}
+
+      <section class="profile-bio">
+        {% if profile.bio %}
+          {{ profile.bio }}
+        {% else %}
+          <span class="muted">Описания пока нет.</span>
+        {% endif %}
+      </section>
+    </article>
+  </main>
+{% endblock %}

@@ -105,3 +105,261 @@ select {
   border-radius: 8px;
   padding: 10px 12px;
 }
+
+/* --- topbar --- */
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 20px;
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border);
+}
+
+.brand {
+  color: var(--text-primary);
+  font-weight: 700;
+  font-size: 18px;
+  text-decoration: none;
+  letter-spacing: 0.3px;
+}
+
+.brand:hover {
+  color: var(--text-primary);
+}
+
+.topnav {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.topnav a {
+  text-decoration: none;
+}
+
+.nav-user {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-primary);
+}
+
+.inline {
+  display: inline;
+  margin: 0;
+}
+
+.link-button {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: #9db4ff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.link-button:hover {
+  color: #c3d0ff;
+  text-decoration: underline;
+}
+
+/* --- buttons --- */
+.button-sm {
+  padding: 6px 12px;
+  font-size: 14px;
+}
+
+.button-ghost {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+}
+
+.button-ghost:hover {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+
+.actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+/* --- avatars --- */
+.avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  object-fit: cover;
+  flex: none;
+  overflow: hidden;
+}
+
+.avatar-sm { width: 26px; height: 26px; font-size: 12px; }
+.avatar-md { width: 40px; height: 40px; font-size: 16px; }
+.avatar-lg { width: 96px; height: 96px; font-size: 36px; }
+.avatar-xl { width: 128px; height: 128px; font-size: 48px; }
+
+.avatar-fallback {
+  background: var(--avatar-bg, var(--accent));
+  color: #fff;
+  font-weight: 700;
+  user-select: none;
+}
+
+/* --- forms --- */
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.field > span {
+  color: var(--text-secondary);
+}
+
+.field-inline {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+}
+
+.field-inline input[type="color"] {
+  width: 56px;
+  height: 36px;
+  padding: 2px;
+  cursor: pointer;
+}
+
+textarea {
+  resize: vertical;
+}
+
+.alert {
+  padding: 10px 14px;
+  border-radius: 8px;
+  margin: 12px 0;
+  font-size: 14px;
+}
+
+.alert-error {
+  background: var(--status-bad);
+  color: var(--status-bad-text);
+}
+
+.alert-ok {
+  background: var(--status-ok);
+  color: var(--status-ok-text);
+}
+
+/* --- auth --- */
+.auth-page {
+  width: min(440px, 92vw);
+  margin: 8vh auto;
+}
+
+.auth-card h1 {
+  margin: 0 0 8px;
+  font-size: 24px;
+}
+
+.auth-foot {
+  margin: 16px 0 0;
+  font-size: 14px;
+}
+
+/* --- profile --- */
+.profile-page,
+.settings-page {
+  width: min(760px, 92vw);
+  margin: 32px auto;
+}
+
+.profile-head {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.profile-titles {
+  flex: 1;
+  min-width: 200px;
+}
+
+.profile-titles h1 {
+  margin: 0 0 4px;
+  font-size: 26px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.handle {
+  margin: 0 0 4px;
+  color: var(--text-secondary);
+}
+
+.profile-titles .muted {
+  margin: 0;
+  font-size: 14px;
+}
+
+.badge {
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.developer {
+  margin: 8px 0;
+  font-size: 14px;
+}
+
+.profile-bio {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  white-space: pre-wrap;
+  line-height: 1.5;
+}
+
+/* --- settings --- */
+.settings-page h1 {
+  margin: 0 0 8px;
+}
+
+.settings-page h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.avatar-row {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.avatar-row .field {
+  flex: 1;
+  min-width: 220px;
+}

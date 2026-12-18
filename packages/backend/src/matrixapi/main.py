@@ -1,19 +1,16 @@
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
+from starlette.middleware.sessions import SessionMiddleware
 
+from matrixapi.api import auth, pages, profiles
 from matrixapi.core.config import get_settings
+from matrixapi.core.templating import PACKAGE_DIR
 from matrixapi.db.engine import create_engine, create_session_factory
 from matrixapi.db.models import Location
 from matrixapi.db.seed import seed
-
-PACKAGE_DIR = Path(__file__).resolve().parent
-templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
 
 
 @asynccontextmanager
@@ -35,22 +32,34 @@ async def lifespan(app: FastAPI):
 
 
 def create_app() -> FastAPI:
+    settings = get_settings()
     app = FastAPI(title="MatrixAPI", lifespan=lifespan)
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=settings.secret_key,
+        session_cookie=settings.session_cookie,
+        max_age=settings.session_max_age,
+        same_site="lax",
+        https_only=settings.session_https_only,
+    )
+
     app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+    # check_dir=False: папка создаётся в lifespan, а не при сборке приложения
+    app.mount(
+        "/avatars",
+        StaticFiles(directory=settings.avatars_dir, check_dir=False),
+        name="avatars",
+    )
+
+    app.include_router(pages.router)
+    app.include_router(auth.router)
+    app.include_router(profiles.router)
 
     @app.get("/healthz")
     async def healthz(request: Request) -> dict:
         async with request.app.state.session_factory() as session:
             count = await session.scalar(select(func.count()).select_from(Location))
         return {"status": "ok", "locations": count or 0}
-
-    @app.get("/", response_class=HTMLResponse)
-    async def index(request: Request):
-        async with request.app.state.session_factory() as session:
-            count = await session.scalar(select(func.count()).select_from(Location))
-        return templates.TemplateResponse(
-            request, "index.html", {"location_count": count or 0}
-        )
 
     return app
 
@@ -61,4 +70,4 @@ app = create_app()
 def run() -> None:
     import uvicorn
 
-    uvicorn.run("matrixapi.main:app", host="127.0.0.1", port=33217, reload=True)
+    uvicorn.run("matrixapi.main:app", host="127.0.0.1", port=8000, reload=True)

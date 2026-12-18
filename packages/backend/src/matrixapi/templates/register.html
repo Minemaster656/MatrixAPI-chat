@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+
+{% block title %}Регистрация — MatrixAPI{% endblock %}
+
+{% block body %}
+  <main class="auth-page">
+    <div class="card auth-card">
+      <h1>Регистрация</h1>
+      {% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
+      <form method="post" action="/register" class="form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+        <label class="field">
+          <span>Логин</span>
+          <input
+            name="handle"
+            value="{{ handle }}"
+            autocomplete="username"
+            minlength="3"
+            maxlength="32"
+            pattern="[A-Za-z0-9_]+"
+            required
+            autofocus
+          />
+          <small class="muted">3–32 символа: латиница, цифры, _</small>
+        </label>
+        <label class="field">
+          <span>Имя персонажа</span>
+          <input
+            name="display_name"
+            value="{{ display_name }}"
+            maxlength="64"
+            required
+          />
+          <small class="muted">Так тебя увидят в игре и в чате</small>
+        </label>
+        <label class="field">
+          <span>Пароль</span>
+          <input
+            name="password"
+            type="password"
+            autocomplete="new-password"
+            minlength="8"
+            required
+          />
+          <small class="muted">Минимум 8 символов</small>
+        </label>
+        <label class="field">
+          <span>Пароль ещё раз</span>
+          <input
+            name="password_repeat"
+            type="password"
+            autocomplete="new-password"
+            minlength="8"
+            required
+          />
+        </label>
+        <button type="submit" class="button">Создать аккаунт</button>
+      </form>
+      <p class="muted auth-foot">Уже есть аккаунт? <a href="/login">Войти</a></p>
+    </div>
+  </main>
+{% endblock %}
