@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+
+{% block title %}MatrixAPI — RP-чат{% endblock %}
+
+{% block body %}
+  <main class="landing">
+    <h1>MatrixAPI</h1>
+    <p class="muted">RP-чат: сайт для людей, отдельные процессы для ботов.</p>
+
+    <div class="card">
+      <p>Каркас собран. Дальше: аккаунты, локации, действия, боты.</p>
+      <ul class="plain">
+        <li>Локаций в базе: <strong>{{ location_count }}</strong></li>
+        <li>Проверка живости: <a href="/healthz">/healthz</a></li>
+      </ul>
+    </div>
+  </main>
+{% endblock %}

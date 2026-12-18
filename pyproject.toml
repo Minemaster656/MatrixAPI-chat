@@ -1,25 +1,28 @@
 [project]
-name = "matrixapi"
+name = "matrixapi-workspace"
 version = "0.1.0"
-description = "Add your description here"
-readme = "README.md"
-authors = [
-    { name = "Minemaster656", email = "glebbasmanov123@gmail.com" }
-]
+description = "RP-чат: сайт, бэкенд и боты"
 requires-python = ">=3.14"
 dependencies = [
-    "aiohttp>=3.14.5",
-    "asyncio>=4.0.0",
-    "fastapi>=0.165.0",
-    "jinja2>=3.1.6",
-    "rich>=15.0.0",
-    "uvicorn>=0.54.0",
-    "websockets>=17.4",
+    "matrixapi",
+    "matrixapibot",
 ]
 
-[project.scripts]
-matrixapi = "matrixapi:main"
+[tool.uv.workspace]
+members = ["packages/*"]
 
-[build-system]
-requires = ["uv_build>=0.13.1,<0.14.0"]
-build-backend = "uv_build"
+[tool.uv.sources]
+matrixapi = { workspace = true }
+matrixapibot = { workspace = true }
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "httpx>=0.28",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

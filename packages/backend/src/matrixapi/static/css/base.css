@@ -1,0 +1,107 @@
+:root {
+  --bg-primary: #1a1a2e;
+  --bg-secondary: #16213e;
+  --bg-tertiary: #0f3460;
+  --bg-input: #0a0f1e;
+  --text-primary: #eaeaea;
+  --text-secondary: #a0a0a0;
+  --border: #333;
+  --accent: #533483;
+  --accent-hover: #4c2b6f;
+  --status-ok: #2d5a3e;
+  --status-ok-text: #8fd8a6;
+  --status-bad: #6f2d2d;
+  --status-bad-text: #f8a6a6;
+  --radius: 12px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+}
+
+a {
+  color: #9db4ff;
+}
+
+a:hover {
+  color: #c3d0ff;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.2;
+}
+
+.muted {
+  color: var(--text-secondary);
+}
+
+.landing {
+  width: min(720px, 92vw);
+  margin: 10vh auto;
+}
+
+.landing h1 {
+  margin: 0 0 8px;
+  font-size: 32px;
+}
+
+.card {
+  margin-top: 24px;
+  padding: 20px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.3);
+}
+
+ul.plain {
+  margin: 12px 0 0;
+  padding-left: 18px;
+}
+
+ul.plain li {
+  padding: 4px 0;
+}
+
+.button {
+  display: inline-block;
+  padding: 10px 18px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.button:hover {
+  background: var(--accent-hover);
+  color: #fff;
+}
+
+input,
+textarea,
+select {
+  font: inherit;
+  color: var(--text-primary);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+}

@@ -1,0 +1,48 @@
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Конфигурация бэкенда. Все поля читаются из окружения с префиксом MATRIXAPI_."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="MATRIXAPI_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    data_dir: Path = Path("data")
+    db_url: str | None = None
+    secret_key: str = "dev-insecure-change-me"
+    base_url: str = "http://localhost:8000"
+    spawn_location: str = "square"
+
+    session_cookie: str = "matrixapi_session"
+    session_max_age: int = 60 * 60 * 24 * 30
+
+    avatar_max_bytes: int = 8 * 1024 * 1024
+    avatar_size: int = 512
+
+    message_max_length: int = 2000
+
+    @property
+    def database_url(self) -> str:
+        if self.db_url:
+            return self.db_url
+        return f"sqlite+aiosqlite:///{self.data_dir / 'matrixapi.db'}"
+
+    @property
+    def avatars_dir(self) -> Path:
+        return self.data_dir / "avatars"
+
+    def ensure_dirs(self) -> None:
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        self.avatars_dir.mkdir(parents=True, exist_ok=True)
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
