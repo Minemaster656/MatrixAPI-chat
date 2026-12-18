@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     data_dir: Path = Path("data")
     db_url: str | None = None
     secret_key: str = "dev-insecure-change-me"
-    base_url: str = "http://localhost:8000"
+    base_url: str = "http://localhost:33217"
     spawn_location: str = "square"
 
     session_cookie: str = "matrixapi_session"

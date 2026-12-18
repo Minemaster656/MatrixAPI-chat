@@ -1,0 +1,341 @@
+(() => {
+  "use strict";
+
+  const md = window.markdownit({ html: false, linkify: true, breaks: true });
+
+  const els = {
+    status: document.getElementById("status"),
+    messages: document.getElementById("messages"),
+    form: document.getElementById("chat-form"),
+    input: document.getElementById("chat-input"),
+    occupants: document.getElementById("occupants"),
+    exits: document.getElementById("exits"),
+    locName: document.getElementById("loc-name"),
+    locIcon: document.getElementById("loc-icon"),
+    loadMore: document.getElementById("load-more"),
+  };
+
+  if (!els.messages) return;
+
+  /** @type {Map<number, object>} */
+  const messageById = new Map();
+  let currentLocation = null;
+  let self = null;
+  let hasMore = false;
+  let ws = null;
+  let pingTimer = null;
+
+  // --- утилиты ---
+
+  function setStatus(text, state) {
+    els.status.textContent = text;
+    els.status.className = `status status-${state}`;
+  }
+
+  function formatTime(iso) {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return "";
+    return date.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+  }
+
+  function makeAvatar(account, size = "sm") {
+    if (account.avatar_url) {
+      const img = document.createElement("img");
+      img.className = `avatar avatar-${size}`;
+      img.src = account.avatar_url;
+      img.alt = "";
+      img.loading = "lazy";
+      return img;
+    }
+    const span = document.createElement("span");
+    span.className = `avatar avatar-${size} avatar-fallback`;
+    span.style.setProperty("--avatar-bg", account.accent_color);
+    span.textContent = (account.display_name || "?").slice(0, 1).toUpperCase();
+    span.setAttribute("aria-hidden", "true");
+    return span;
+  }
+
+  function profileLink(account, className) {
+    const link = document.createElement("a");
+    link.href = `/profile/${encodeURIComponent(account.handle)}`;
+    link.className = className || "";
+    return link;
+  }
+
+  // --- отрисовка ---
+
+  function renderOccupants(occupants) {
+    els.occupants.replaceChildren();
+    for (const account of occupants) {
+      const li = document.createElement("li");
+      const link = profileLink(account, "occupant");
+      link.append(makeAvatar(account, "sm"));
+
+      const name = document.createElement("span");
+      name.textContent = account.display_name;
+      name.style.color = account.accent_color;
+      link.append(name);
+
+      if (account.kind === "bot") {
+        const badge = document.createElement("span");
+        badge.className = "badge";
+        badge.textContent = "бот";
+        link.append(badge);
+      }
+      if (self && account.id === self.id) {
+        const me = document.createElement("span");
+        me.className = "muted";
+        me.textContent = "(вы)";
+        link.append(me);
+      }
+      li.append(link);
+      els.occupants.append(li);
+    }
+  }
+
+  function renderExits(exits) {
+    els.exits.replaceChildren();
+    for (const exit of exits) {
+      const li = document.createElement("li");
+      li.className = "exit";
+
+      const icon = document.createElement("span");
+      icon.className = "exit-icon";
+      icon.textContent = exit.icon || "→";
+
+      const name = document.createElement("span");
+      name.textContent = exit.name;
+
+      li.append(icon, name);
+
+      if (exit.label) {
+        const label = document.createElement("span");
+        label.className = "muted";
+        label.textContent = `· ${exit.label}`;
+        li.append(label);
+      }
+      els.exits.append(li);
+    }
+    if (exits.length === 0) {
+      const li = document.createElement("li");
+      li.className = "muted";
+      li.textContent = "Выходов нет";
+      els.exits.append(li);
+    }
+  }
+
+  function applyLocation(location) {
+    currentLocation = location;
+    const root = document.documentElement;
+    root.style.setProperty("--accent", location.accent_color);
+    root.style.setProperty("--accent-hover", location.accent_color);
+    root.style.setProperty("--text-primary", location.text_color);
+    document.body.style.background = `linear-gradient(160deg, ${location.gradient_from}, ${location.gradient_to}) fixed`;
+    els.locName.textContent = location.name;
+    els.locIcon.textContent = location.icon || "";
+    document.title = `${location.name} — MatrixAPI`;
+  }
+
+  function renderMessage(message) {
+    const li = document.createElement("li");
+    li.dataset.id = String(message.id);
+
+    if (message.kind === "system" || !message.author) {
+      li.className = "msg msg-system";
+      li.textContent = message.text;
+      return li;
+    }
+
+    li.className = message.kind === "emote" ? "msg msg-emote" : "msg";
+
+    const time = document.createElement("span");
+    time.className = "msg-time";
+    time.textContent = formatTime(message.created_at);
+
+    const author = profileLink(message.author, "msg-author");
+    author.textContent = message.author.display_name;
+    author.style.color = message.author.accent_color;
+
+    if (message.author.kind === "bot") {
+      const badge = document.createElement("span");
+      badge.className = "badge";
+      badge.textContent = "бот";
+      author.append(" ", badge);
+    }
+
+    const body = document.createElement("div");
+    body.className = "msg-body";
+    const html = md.render(message.text);
+    body.innerHTML = window.DOMPurify.sanitize(html);
+    if (message.kind === "emote") {
+      body.classList.add("emote");
+    }
+
+    li.append(time, author, body);
+    return li;
+  }
+
+  function renderAllMessages() {
+    const sorted = [...messageById.values()].sort((a, b) => a.id - b.id);
+    const fragment = document.createDocumentFragment();
+    for (const message of sorted) {
+      fragment.append(renderMessage(message));
+    }
+    els.messages.replaceChildren(fragment);
+    els.messages.scrollTop = els.messages.scrollHeight;
+  }
+
+  function addMessage(message) {
+    if (messageById.has(message.id)) return;
+    messageById.set(message.id, message);
+    renderAllMessages();
+  }
+
+  function showEphemeralError(text) {
+    const li = document.createElement("li");
+    li.className = "msg msg-error";
+    li.textContent = text;
+    els.messages.append(li);
+    els.messages.scrollTop = els.messages.scrollHeight;
+  }
+
+  // --- история ---
+
+  async function fetchHistory(before = null) {
+    if (!currentLocation) return;
+    const slug = currentLocation.slug;
+    const params = new URLSearchParams({ limit: "50" });
+    if (before != null) params.set("before", String(before));
+
+    let response;
+    try {
+      response = await fetch(`/api/locations/${encodeURIComponent(slug)}/messages?${params}`);
+    } catch {
+      return;
+    }
+    if (!response.ok) return;
+    const data = await response.json();
+    if (!currentLocation || currentLocation.slug !== slug) return;
+
+    hasMore = Boolean(data.has_more);
+    els.loadMore.hidden = !hasMore;
+    for (const message of data.messages) {
+      if (!messageById.has(message.id)) messageById.set(message.id, message);
+    }
+    renderAllMessages();
+  }
+
+  function oldestMessageId() {
+    let oldest = null;
+    for (const id of messageById.keys()) {
+      if (oldest === null || id < oldest) oldest = id;
+    }
+    return oldest;
+  }
+
+  els.loadMore.addEventListener("click", () => {
+    const oldest = oldestMessageId();
+    if (oldest !== null) fetchHistory(oldest);
+  });
+
+  // --- WebSocket ---
+
+  function handleEvent(event) {
+    switch (event.type) {
+      case "hello": {
+        self = event.self;
+        const previousSlug = currentLocation ? currentLocation.slug : null;
+        applyLocation(event.location);
+        if (previousSlug !== event.location.slug) {
+          messageById.clear();
+          hasMore = false;
+          els.loadMore.hidden = true;
+        }
+        renderOccupants(event.occupants);
+        renderExits(event.exits);
+        fetchHistory(null);
+        break;
+      }
+      case "presence": {
+        if (currentLocation && event.location_id === currentLocation.id) {
+          renderOccupants(event.occupants);
+        }
+        break;
+      }
+      case "message": {
+        if (currentLocation && event.message.location_id === currentLocation.id) {
+          addMessage(event.message);
+        }
+        break;
+      }
+      case "moved": {
+        applyLocation(event.location);
+        renderOccupants(event.occupants);
+        renderExits(event.exits);
+        messageById.clear();
+        hasMore = false;
+        els.loadMore.hidden = true;
+        fetchHistory(null);
+        break;
+      }
+      case "error": {
+        showEphemeralError(event.message || event.code);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  function connect() {
+    const proto = window.location.protocol === "https:" ? "wss" : "ws";
+    ws = new WebSocket(`${proto}://${window.location.host}/ws`);
+
+    ws.addEventListener("open", () => {
+      setStatus("онлайн", "ok");
+      clearInterval(pingTimer);
+      pingTimer = setInterval(() => {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: "ping" }));
+        }
+      }, 25000);
+    });
+
+    ws.addEventListener("close", () => {
+      clearInterval(pingTimer);
+      setStatus("офлайн (переподключение…)", "bad");
+      setTimeout(connect, 1500);
+    });
+
+    ws.addEventListener("message", (event) => {
+      let data;
+      try {
+        data = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      if (data && typeof data === "object") handleEvent(data);
+    });
+
+    ws.addEventListener("error", () => {
+      ws.close();
+    });
+  }
+
+  // --- отправка ---
+
+  els.form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const text = els.input.value.trim();
+    if (!text) return;
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      showEphemeralError("Нет соединения — сообщение не отправлено");
+      return;
+    }
+    ws.send(JSON.stringify({ type: "say", text }));
+    els.input.value = "";
+    els.input.focus();
+  });
+
+  connect();
+})();

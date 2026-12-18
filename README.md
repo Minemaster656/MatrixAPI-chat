@@ -23,7 +23,7 @@ uv run alembic -c packages/backend/alembic.ini upgrade head
 uv run matrixapi
 ```
 
-Открыть http://127.0.0.1:8000 — заглушка лендинга, `/healthz` — проверка.
+Открыть http://127.0.0.1:33217 — сайт, `/play` — чат, `/healthz` — проверка.
 
 ## Конфигурация
 
@@ -34,7 +34,7 @@ uv run matrixapi
 | `MATRIXAPI_DATA_DIR` | `data` | директория БД и аватаров |
 | `MATRIXAPI_DB_URL` | `sqlite+aiosqlite:///<data_dir>/matrixapi.db` | явный URL БД |
 | `MATRIXAPI_SECRET_KEY` | dev-заглушка | подпись сессий (обязательно сменить) |
-| `MATRIXAPI_BASE_URL` | `http://localhost:8000` | внешний адрес |
+| `MATRIXAPI_BASE_URL` | `http://localhost:33217` | внешний адрес (используется для проверки Origin на WS) |
 | `MATRIXAPI_SPAWN_LOCATION` | `square` | локация спавна новых аккаунтов |
 
 ## Миграции

@@ -5,12 +5,13 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 from starlette.middleware.sessions import SessionMiddleware
 
-from matrixapi.api import auth, pages, profiles
+from matrixapi.api import auth, messages, pages, profiles, ws_human
 from matrixapi.core.config import get_settings
 from matrixapi.core.templating import PACKAGE_DIR
 from matrixapi.db.engine import create_engine, create_session_factory
 from matrixapi.db.models import Location
 from matrixapi.db.seed import seed
+from matrixapi.realtime.hub import Hub
 
 
 @asynccontextmanager
@@ -22,6 +23,7 @@ async def lifespan(app: FastAPI):
     app.state.settings = settings
     app.state.engine = engine
     app.state.session_factory = create_session_factory(engine)
+    app.state.hub = Hub()
 
     async with app.state.session_factory() as session:
         await seed(session)
@@ -54,6 +56,8 @@ def create_app() -> FastAPI:
     app.include_router(pages.router)
     app.include_router(auth.router)
     app.include_router(profiles.router)
+    app.include_router(messages.router)
+    app.include_router(ws_human.router)
 
     @app.get("/healthz")
     async def healthz(request: Request) -> dict:
@@ -70,4 +74,9 @@ app = create_app()
 def run() -> None:
     import uvicorn
 
-    uvicorn.run("matrixapi.main:app", host="127.0.0.1", port=8000, reload=True)
+    uvicorn.run(
+        "matrixapi.main:app",
+        host="127.0.0.1",
+        port=33217,
+        reload=True,
+    )

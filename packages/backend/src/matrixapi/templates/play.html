@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+
+{% block title %}{% if location %}{{ location.name }}{% else %}Игра{% endif %} — MatrixAPI{% endblock %}
+
+{% block head %}
+  {% if location %}
+    <style>
+      :root {
+        --accent: {{ location.accent_color }};
+        --text-primary: {{ location.text_color }};
+      }
+      body {
+        background: linear-gradient(160deg, {{ location.gradient_from }}, {{ location.gradient_to }}) fixed;
+      }
+    </style>
+  {% endif %}
+{% endblock %}
+
+{% block body %}
+  <main class="play" id="play">
+    <aside class="play-side card">
+      <div class="loc-head">
+        <span class="loc-icon" id="loc-icon">{{ location.icon or "" if location else "" }}</span>
+        <h1 class="loc-name" id="loc-name">{{ location.name if location else "Локация не найдена" }}</h1>
+      </div>
+
+      <section class="side-block">
+        <h2>Здесь</h2>
+        <ul id="occupants" class="occupants"></ul>
+      </section>
+
+      <section class="side-block">
+        <h2>Выходы</h2>
+        <ul id="exits" class="exits"></ul>
+      </section>
+
+      <p class="muted hint">
+        Текст — реплика. <code>*осматривается*</code> — действие.
+      </p>
+    </aside>
+
+    <section class="chat card">
+      <div class="chat-head">
+        <span id="status" class="status status-wait">Подключение…</span>
+      </div>
+
+      <div class="history-wrap">
+        <button type="button" id="load-more" class="link-button" hidden>Загрузить ещё</button>
+      </div>
+
+      <ul id="messages" class="messages" aria-live="polite"></ul>
+
+      <form id="chat-form" class="chat-form" autocomplete="off">
+        <input
+          id="chat-input"
+          maxlength="2000"
+          placeholder="Сообщение… (*действие* — эмоут)"
+          autofocus
+        />
+        <button type="submit" class="button">Отправить</button>
+      </form>
+    </section>
+  </main>
+{% endblock %}
+
+{% block scripts %}
+  <script src="{{ url_for('static', path='vendor/markdown-it.min.js') }}"></script>
+  <script src="{{ url_for('static', path='vendor/purify.min.js') }}"></script>
+  <script src="{{ url_for('static', path='js/chat.js') }}"></script>
+{% endblock %}

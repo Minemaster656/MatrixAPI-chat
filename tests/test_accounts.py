@@ -166,7 +166,7 @@ def test_login_and_logout(client, register, csrf):
         follow_redirects=False,
     )
     assert ok.status_code == 303
-    assert ok.headers["location"] == "/"
+    assert ok.headers["location"] == "/play"
 
 
 def test_login_next_only_local(client, register, csrf):
@@ -185,7 +185,7 @@ def test_login_next_only_local(client, register, csrf):
         follow_redirects=False,
     )
     assert evil.status_code == 303
-    assert evil.headers["location"] == "/"
+    assert evil.headers["location"] == "/play"
 
     fresh = csrf(client.get("/login").text)
     local = client.post(

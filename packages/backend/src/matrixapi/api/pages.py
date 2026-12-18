@@ -2,7 +2,7 @@ from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import HTMLResponse
 from sqlalchemy import func, select
 
-from matrixapi.core.deps import OptionalAccount, SessionDep
+from matrixapi.core.deps import CurrentAccount, OptionalAccount, SessionDep
 from matrixapi.core.templating import render
 from matrixapi.db.models import Account, Location
 from matrixapi.services.auth import normalize_handle
@@ -38,3 +38,8 @@ async def profile_page(
             "is_self": viewer is not None and viewer.id == profile.id,
         },
     )
+
+
+@router.get("/play", response_class=HTMLResponse)
+async def play_page(request: Request, account: CurrentAccount):
+    return render(request, "play.html", {"location": account.current_location})

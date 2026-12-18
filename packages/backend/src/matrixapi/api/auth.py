@@ -11,7 +11,7 @@ from matrixapi.services.auth import AccountError, authenticate, register_human
 router = APIRouter()
 
 
-def safe_next(value: str, default: str = "/") -> str:
+def safe_next(value: str, default: str = "/play") -> str:
     """Разрешаем только локальные пути — без open redirect."""
     if (
         not value
@@ -24,7 +24,7 @@ def safe_next(value: str, default: str = "/") -> str:
 
 
 @router.get("/login")
-async def login_page(request: Request, account: OptionalAccount, next: str = "/"):
+async def login_page(request: Request, account: OptionalAccount, next: str = "/play"):
     return render(
         request, "login.html", {"next": safe_next(next), "error": None, "handle": ""}
     )
@@ -36,7 +36,7 @@ async def login_submit(
     session: SessionDep,
     handle: Annotated[str, Form()] = "",
     password: Annotated[str, Form()] = "",
-    next: Annotated[str, Form()] = "/",
+    next: Annotated[str, Form()] = "/play",
     csrf_token: Annotated[str, Form()] = "",
 ):
     verify_csrf(request, csrf_token)
