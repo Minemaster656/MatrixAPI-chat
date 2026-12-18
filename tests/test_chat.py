@@ -40,10 +40,15 @@ def expect(ws, event_type: str) -> dict:
 
 
 def barrier(ws) -> None:
-    """Ping/pong-барьер: гарантирует, что до pong не пришло ничего лишнего."""
+    """Ping/pong-барьер: дожидаемся pong, пропуская фоновые события (turn)."""
     ws.send_json({"type": "ping"})
-    event = ws.receive_json()
-    assert event == {"type": "pong"}, f"Неожиданное событие перед pong: {event!r}"
+    while True:
+        event = ws.receive_json()
+        if event == {"type": "pong"}:
+            return
+        assert event["type"] in {"turn", "presence", "message"}, (
+            f"Неожиданное событие перед pong: {event!r}"
+        )
 
 
 # --- страница /play ---

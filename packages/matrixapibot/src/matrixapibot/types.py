@@ -96,6 +96,19 @@ class Room:
 
 
 @dataclass(frozen=True)
+class Turn:
+    """Состояние очерёдности ходов в локации."""
+
+    location_id: int
+    order: tuple[Account, ...] = ()
+    current: Account | None = None
+    free: bool = False
+    deadline: datetime | None = None
+    remaining: float | None = None
+    is_mine: bool = False
+
+
+@dataclass(frozen=True)
 class Message:
     id: int
     location_id: int
@@ -117,6 +130,10 @@ class Message:
     async def emote(self, text: str) -> None:
         assert self.bot is not None, "Сообщение не привязано к боту"
         await self.bot.emote(text)
+
+    async def comment(self, text: str) -> None:
+        assert self.bot is not None, "Сообщение не привязано к боту"
+        await self.bot.comment(text)
 
     async def move(self, slug: str) -> None:
         assert self.bot is not None, "Сообщение не привязано к боту"

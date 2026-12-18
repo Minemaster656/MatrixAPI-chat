@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from matrixapi.db.models import Account
 from matrixapi.realtime.connection import Connection
 from matrixapi.realtime.hub import Hub
+from matrixapi.realtime.turns import TurnManager
 
 
 @dataclass
@@ -15,6 +16,7 @@ class ActionContext:
     account: Account
     session: AsyncSession
     hub: Hub
+    turns: TurnManager
     connection: Connection | None = None
 
 

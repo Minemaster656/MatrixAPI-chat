@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     avatar_size: int = 512
 
     message_max_length: int = 2000
+    turn_timeout: float = 300.0
 
     @property
     def database_url(self) -> str:

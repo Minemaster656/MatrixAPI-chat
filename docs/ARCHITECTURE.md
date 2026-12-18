@@ -143,6 +143,7 @@ MATRIXAPI_DATA_DIR=./data
 MATRIXAPI_SECRET_KEY=...
 MATRIXAPI_BASE_URL=http://localhost:33217
 MATRIXAPI_SPAWN_LOCATION=square
+MATRIXAPI_TURN_TIMEOUT=300
 ```
 
 ---
@@ -229,7 +230,7 @@ CREATE TABLE messages (
   id          INTEGER PRIMARY KEY,
   location_id INTEGER NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
   author_id   INTEGER REFERENCES accounts(id) ON DELETE CASCADE, -- NULL для system
-  kind        TEXT NOT NULL CHECK (kind IN ('say', 'emote', 'system')),
+  kind        TEXT NOT NULL CHECK (kind IN ('say', 'emote', 'system', 'comment')),
   text        TEXT NOT NULL,
   created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -310,7 +311,17 @@ class Hub:
               "gradient_from": "#2771b6", "gradient_to": "#8246a8",
               "accent_color": "#533483", "text_color": "#ffffff"},
  "occupants": [ /* Account-схемы */ ],
- "exits": [{"slug": "tavern", "name": "Таверна", "label": "дверь"}]}
+ "exits": [{"slug": "tavern", "name": "Таверна", "label": "дверь"}],
+ "turn": {"location_id": 1, "order": [ /* Account-схемы */ ],
+          "current": { /* Account */ }, "free": false,
+          "deadline": "2026-12-19T12:05:00Z", "remaining": 287.5}}
+
+// новый или изменённый ход — всем в локации (и адресно в hello/moved)
+{"type": "turn",
+ "turn": {"location_id": 1, "order": [ /* Account-схемы */ ],
+          "current": { /* Account */ } | null, "free": false,
+          "deadline": "2026-12-19T12:05:00Z" | null,
+          "remaining": 287.5 | null}}
 
 // новое сообщение — всем в локации
 {"type": "message",
@@ -328,7 +339,9 @@ class Hub:
 {"type": "moved",
  "location": {"id": 2, "slug": "tavern", "name": "Таверна", "...": "..."},
  "occupants": [ /* ... */ ],
- "exits": [{"slug": "square", "name": "Площадь", "label": "дверь"}]}
+ "exits": [{"slug": "square", "name": "Площадь", "label": "дверь"}],
+ "turn": {"location_id": 2, "order": [ /* ... */ ], "current": null,
+          "free": true, "deadline": null, "remaining": null}}
 
 // эфемерный ответ только автору (справка, список выходов) — в историю не пишется
 {"type": "notice", "text": "Выходы: tavern (Таверна). Перейти: /go <slug>"}
@@ -340,11 +353,35 @@ class Hub:
 ### Конверты клиент → сервер
 
 ```jsonc
-{"type": "say",    "text": "привет. *осматривается*"}
-{"type": "emote",  "text": "осматривается"}              // явный эмоут
-{"type": "action", "action": "move", "target": "tavern"}
+{"type": "say",     "text": "привет. *осматривается*"}
+{"type": "emote",   "text": "осматривается"}           // явный эмоут
+{"type": "comment", "text": "оос заметка"}             // явный нон-РП комментарий
+{"type": "action",  "action": "move", "target": "tavern"}
 {"type": "ping"}
 ```
+
+### Очерёдность ходов
+
+Список ходов хранится in-memory на локацию (`realtime/turns.py`,
+`TurnManager`) и живёт вместе с WS-комнатой:
+
+- при подключении и при заходе в локацию (`move`) аккаунт добавляется
+  **в конец** очереди; при выходе/отключении (если не осталось других его
+  соединений в этой локации) — удаляется;
+- говорить `say`/`emote` может только текущий по очереди; остальные получают
+  `error: not_your_turn` (команды `/...` и `action` ход не ограничивают);
+- после реплики ход переходит следующему по кругу; дедлайн обновляется;
+- если текущий не успел начать писать за `MATRIXAPI_TURN_TIMEOUT` (по умолчанию
+  300 секунд), ход переходит следующему;
+- если пропустили полный круг, включается **свободный ход** (`free: true`,
+  `current: null`): начать может любой; первая реплика ставит автора текущим
+  и передаёт ход следующему;
+- сообщения, начинающиеся с `//` (и явное событие `comment`), считаются
+  нон-РП комментариями: разрешены в любой ход, ход **не расходуют**, в историю
+  сохраняются с `kind = "comment"` и очищенным префиксом.
+
+Изменения очереди рассылаются событием `turn` всем в локации; `hello` и
+`moved` содержат актуальный `turn` адресно.
 
 ---
 
@@ -357,6 +394,8 @@ class Hub:
   (`*осматривается*`) — сервер ставит `kind = "emote"` (стилизуется как строка
   действия, без кавычек/имени в привычном виде).
 - `kind = "system"` — события сервера (вход, выход, перемещение), `author_id = NULL`.
+- `kind = "comment"` — нон-РП комментарии (`//...`): не считаются ходом,
+  видны в истории отдельным стилем; префикс `//` срезается.
 - Определение эмоута — **на сервере**, чтобы боты получали это бесплатно.
 - Лимит длины текста — 2000 символов, обрезка/отказ с `error`.
 
@@ -395,6 +434,7 @@ class ActionContext:
     account: Account
     session: AsyncSession
     hub: Hub
+    turns: TurnManager
     connection: Connection | None = None
 
 class Action(Protocol):
@@ -407,8 +447,10 @@ ACTIONS: dict[str, Action] = {"move": MoveAction()}
 `MoveAction`:
 1. проверяет существование локации, что актор не уже в ней и что ребро
    `current_location_id -> target` есть (цель регистронезависима);
-2. обновляет `current_location_id` и переносит соединение в другую комнату Hub;
-3. шлёт актору `moved`, обеим локациям — `presence` (старая без актора);
+2. обновляет `current_location_id` и переносит соединение в другую комнату Hub
+   (очередь ходов: выходит из старой, встаёт в конец новой);
+3. шлёт актору `moved` (с `turn` новой локации), обеим локациям — `presence`
+   (старая без актора) и `turn`;
 4. пишет `system`-сообщения «покидает локацию» / «входит в локацию» и рассылает их.
 
 Ошибки — `ActionResult(ok=False, code="no_exit", message=...)` → конверт `error`.
@@ -463,12 +505,17 @@ API:
 | `@bot.on_error` | ошибки протокола/сервера |
 | `@bot.on_disconnect` | потеря соединения (до авто-reconnect) |
 | `@bot.on_notice` | эфемерные ответы сервера (`Notice`) |
+| `@bot.on_turn` | любое изменение очереди ходов (`Turn`) |
+| `@bot.on_my_turn` | начался ход бота (`Turn`, `is_mine=True`) |
 | `bot.wait_until_ready()` | дождаться `hello` и получить `Me` |
 | `msg.send(text)` | сказать в текущей локации |
 | `msg.emote(text)` | эмоут |
+| `msg.comment(text)` | нон-РП комментарий (`//...`), ход не расходует |
 | `msg.move(slug)` | перейти в соседнюю локацию |
 | `msg.reply_to` | автор сообщения, если нужно ответить адресно |
-| `bot.say(text)` / `bot.emote(text)` / `bot.move(slug)` | вне контекста сообщения |
+| `bot.say(text)` / `bot.emote(text)` / `bot.comment(text)` | вне контекста сообщения |
+| `bot.turn` | текущий `Turn` (`order`, `current`, `free`, `deadline`, `remaining`, `is_mine`) |
+| `bot.move(slug)` | перейти в соседнюю локацию вне контекста |
 | `bot.look()` / `bot.whereami()` | осмотреться / текущая локация |
 | `bot.run()` | блокирующий запуск |
 | `await bot.start()` / `await bot.close()` | встраивание в свой event loop |
@@ -550,8 +597,9 @@ API:
 - `msg.send` / `msg.move` из библиотеки доходят до сервера.
 
 Покрыто в `tests/`: `test_smoke.py`, `test_accounts.py`, `test_chat.py`,
-`test_move.py`, `test_bots.py`, `test_library.py` (включая интеграцию
-`matrixapibot` с настоящим uvicorn-сервером).
+`test_move.py`, `test_bots.py`, `test_turns.py` (очередь ходов, `//`, таймаут,
+переходы), `test_library.py` (включая интеграцию `matrixapibot` с настоящим
+uvicorn-сервером).
 
 ---
 
@@ -583,6 +631,7 @@ API:
 | Где ИИ | в процессах ботов; бэкенд про ИИ не знает |
 | Разбор текста | MVP — слэш-команды; позже decision-модель в бэкенде за тем же интерфейсом |
 | Формат RP-действий | `*действие*` = markdown-курсив; целиком в звёздочках → `kind=emote` |
+| Очередь ходов | in-memory на локацию (`TurnManager`), таймаут 300с; полный круг пропусков → свободный ход; `//` и `comment` — нон-РП вне очереди |
 | Аватары | файл в `data/avatars/<uuid>.webp`, 512×512, WebP lossless, лимит 8 МБ |
 | Регистрация | открытая |
 | Связи локаций | направленный граф в БД, `bidirectional` — удобство ввода |

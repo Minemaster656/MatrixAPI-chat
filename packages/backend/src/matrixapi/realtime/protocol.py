@@ -14,6 +14,7 @@ from matrixapi.db.models import Account
 from matrixapi.intents.base import Intent, IntentContext, Reply
 from matrixapi.intents.slash import SLASH_RESOLVER
 from matrixapi.realtime.connection import Connection
+from matrixapi.realtime.turn_events import announce_turn
 from matrixapi.schemas.ws import (
     error_event,
     exit_public,
@@ -21,8 +22,14 @@ from matrixapi.schemas.ws import (
     message_public,
     notice_event,
     presence_event,
+    turn_public,
 )
-from matrixapi.services.chat import ChatError, create_message, normalize_outgoing
+from matrixapi.services.chat import (
+    ChatError,
+    create_message,
+    normalize_comment,
+    normalize_outgoing,
+)
 from matrixapi.services.world import exits_for
 
 logger = logging.getLogger(__name__)
@@ -41,6 +48,7 @@ async def serve_connection(websocket: WebSocket, account: Account) -> None:
 
     app = websocket.app
     hub = app.state.hub
+    turns = app.state.turns
     connection = Connection(
         websocket=websocket, account=account, location_id=location.id
     )
@@ -49,26 +57,41 @@ async def serve_connection(websocket: WebSocket, account: Account) -> None:
         exits = [exit_public(edge) for edge in await exits_for(session, location.id)]
 
     await hub.connect(connection)
+    turns.join(location.id, account)
     try:
+        snapshot = turns.snapshot(location.id)
         await hub.send(
             connection,
-            hello_event(account, location, hub.occupants(location.id), exits),
+            hello_event(
+                account,
+                location,
+                hub.occupants(location.id),
+                exits,
+                turn=turn_public(snapshot) if snapshot is not None else None,
+            ),
         )
         await hub.broadcast(
             location.id,
             presence_event(location.id, hub.occupants(location.id)),
         )
+        await announce_turn(hub, turns, location.id)
         await _receive_loop(connection)
     except WebSocketDisconnect:
         pass
     finally:
         await hub.disconnect(connection)
-        await hub.broadcast(
-            connection.location_id,
-            presence_event(
-                connection.location_id, hub.occupants(connection.location_id)
-            ),
+        location_id = connection.location_id
+        still_here = any(
+            occupant.id == account.id for occupant in hub.occupants(location_id)
         )
+        if not still_here:
+            turns.leave(location_id, account.id)
+        await hub.broadcast(
+            location_id,
+            presence_event(location_id, hub.occupants(location_id)),
+        )
+        if not still_here:
+            await announce_turn(hub, turns, location_id)
 
 
 async def _receive_loop(connection: Connection) -> None:
@@ -86,9 +109,12 @@ async def _receive_loop(connection: Connection) -> None:
         event_type = data.get("type")
         if event_type == "ping":
             await connection.websocket.send_json({"type": "pong"})
-        elif event_type in ("say", "emote"):
+        elif event_type in ("say", "emote", "comment"):
             await _handle_message(
-                connection, data, force_kind="emote" if event_type == "emote" else None
+                connection,
+                data,
+                force_kind="emote" if event_type == "emote" else None,
+                force_comment=event_type == "comment",
             )
         elif event_type == "action":
             action_name = data.get("action")
@@ -110,11 +136,16 @@ async def _receive_loop(connection: Connection) -> None:
 
 
 async def _handle_message(
-    connection: Connection, data: dict, *, force_kind: str | None
+    connection: Connection,
+    data: dict,
+    *,
+    force_kind: str | None,
+    force_comment: bool = False,
 ) -> None:
     app = connection.websocket.app
     settings = app.state.settings
     hub = app.state.hub
+    turns = app.state.turns
 
     text = data.get("text")
     if not isinstance(text, str):
@@ -123,17 +154,45 @@ async def _handle_message(
         )
         return
 
-    if force_kind is None and text.strip().startswith("/"):
+    stripped = text.strip()
+    if force_comment or stripped.startswith("//"):
+        try:
+            kind, clean = (
+                "comment",
+                normalize_comment(text, settings.message_max_length),
+            )
+        except ChatError as exc:
+            await hub.send(connection, error_event(exc.code, str(exc)))
+            return
+    elif force_kind is None and stripped.startswith("/"):
         await _handle_command(connection, text)
         return
+    else:
+        try:
+            kind, clean = normalize_outgoing(text, settings.message_max_length)
+        except ChatError as exc:
+            await hub.send(connection, error_event(exc.code, str(exc)))
+            return
+        if force_kind:
+            kind = force_kind
 
-    try:
-        kind, clean = normalize_outgoing(text, settings.message_max_length)
-    except ChatError as exc:
-        await hub.send(connection, error_event(exc.code, str(exc)))
-        return
-    if force_kind:
-        kind = force_kind
+    if kind in ("say", "emote"):
+        await turns.refresh(connection.location_id)
+        if not turns.allowed(connection.location_id, connection.account.id):
+            snapshot = turns.snapshot(connection.location_id)
+            current_name = (
+                snapshot.current.display_name
+                if snapshot is not None and snapshot.current is not None
+                else "кто-то другой"
+            )
+            await hub.send(
+                connection,
+                error_event(
+                    "not_your_turn",
+                    f"Сейчас не ваш ход. Ходит {current_name}.",
+                ),
+            )
+            return
 
     async with app.state.session_factory() as session:
         message = await create_message(
@@ -143,10 +202,14 @@ async def _handle_message(
             kind=kind,
             text=clean,
         )
+    if kind in ("say", "emote"):
+        turns.consume(connection.location_id, connection.account.id)
     await hub.broadcast(
         connection.location_id,
         {"type": "message", "message": message_public(message)},
     )
+    if kind in ("say", "emote"):
+        await announce_turn(hub, turns, connection.location_id)
 
 
 async def _handle_command(connection: Connection, text: str) -> None:

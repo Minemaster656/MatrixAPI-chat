@@ -743,3 +743,21 @@ textarea {
   gap: 8px;
   flex-wrap: wrap;
 }
+
+/* Очерёдность ходов */
+.turn-info {
+  margin: 0;
+  font-size: 0.95rem;
+  color: var(--text-primary);
+}
+.turn-info.turn-mine {
+  color: var(--accent);
+  font-weight: 600;
+}
+.msg-comment {
+  opacity: 0.85;
+}
+.msg-comment .msg-body {
+  color: var(--text-secondary);
+  font-style: italic;
+}

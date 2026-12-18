@@ -357,6 +357,113 @@ async def test_unauthorized_close_is_fatal():
             await bot.close()
 
 
+async def test_turn_events_and_my_turn_handler():
+    def turn_payload(current, remaining, location_id=1):
+        return {
+            "location_id": location_id,
+            "order": [BOT_SELF, ALICE],
+            "current": current,
+            "free": False,
+            "deadline": "2026-12-19T12:05:00Z",
+            "remaining": remaining,
+        }
+
+    turns_seen: list[mxb.Turn] = []
+    my_turns: list[mxb.Turn] = []
+    moved_seen: list[mxb.Moved] = []
+    sent: list[dict] = []
+    sent_done = asyncio.Event()
+    hello = {**HELLO, "turn": turn_payload(BOT_SELF, 300.0)}
+
+    async def handler(ws):
+        await ws.send(json.dumps(hello))
+        await ws.send(json.dumps({"type": "turn", "turn": turn_payload(ALICE, 250.0)}))
+        await ws.send(
+            json.dumps({"type": "turn", "turn": turn_payload(BOT_SELF, 200.0)})
+        )
+        await ws.send(
+            json.dumps(
+                {
+                    "type": "moved",
+                    "location": TAVERN,
+                    "occupants": [BOT_SELF],
+                    "exits": [
+                        {
+                            "slug": "square",
+                            "name": "Площадь",
+                            "icon": "🏙",
+                            "label": "дверь",
+                        }
+                    ],
+                    "turn": {
+                        "location_id": 2,
+                        "order": [BOT_SELF],
+                        "current": BOT_SELF,
+                        "free": False,
+                        "deadline": "2026-12-19T12:10:00Z",
+                        "remaining": 290.0,
+                    },
+                }
+            )
+        )
+        for _ in range(2):
+            sent.append(json.loads(await ws.recv()))
+        sent_done.set()
+        await ws.wait_closed()
+
+    async with serve(handler, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        bot = mxb.Bot(f"ws://127.0.0.1:{port}/ws/bot", "mtx_test")
+
+        @bot.on_turn
+        async def on_turn(turn: mxb.Turn):
+            turns_seen.append(turn)
+
+        @bot.on_my_turn
+        async def on_my_turn(turn: mxb.Turn):
+            my_turns.append(turn)
+
+        @bot.on_moved
+        async def on_moved(moved: mxb.Moved):
+            moved_seen.append(moved)
+
+        await bot.start()
+        try:
+            await bot.wait_until_ready(timeout=3)
+            for _ in range(100):
+                if len(turns_seen) >= 4:
+                    break
+                await asyncio.sleep(0.01)
+            assert len(turns_seen) == 4
+            assert [turn.current.handle for turn in turns_seen] == [
+                "echo",
+                "alice",
+                "echo",
+                "echo",
+            ]
+            assert [turn.is_mine for turn in turns_seen] == [True, False, True, True]
+            assert turns_seen[0].remaining == 300.0
+            assert turns_seen[0].deadline is not None
+            assert turns_seen[0].deadline.year == 2026
+            assert [turn.is_mine for turn in my_turns] == [True, True, True]
+            assert [m.location.slug for m in moved_seen] == ["tavern"]
+            assert bot.turn is not None
+            assert bot.turn.location_id == 2
+            assert [a.handle for a in bot.turn.order] == ["echo"]
+            assert bot.turn.is_mine is True
+
+            await bot.comment("оос заметка")
+            standalone = mxb.Message(id=1, location_id=1, kind="say", text="x", bot=bot)
+            await standalone.comment("ещё заметка")
+            await wait_event(sent_done)
+            assert sent == [
+                {"type": "comment", "text": "оос заметка"},
+                {"type": "comment", "text": "ещё заметка"},
+            ]
+        finally:
+            await bot.close()
+
+
 async def test_integration_with_matrixapi_server(migrated):
     """Реальный сервер MatrixAPI: бот подключается по токену, шлёт say/emote/move."""
     token = "mtx_integration_token_1234567890"
@@ -409,6 +516,7 @@ async def test_integration_with_matrixapi_server(migrated):
     messages: list[mxb.Message] = []
     moved = asyncio.Event()
     moved_events: list[mxb.Moved] = []
+    my_turns: list[mxb.Turn] = []
     message_event_seen = asyncio.Event()
 
     @bot.on_message
@@ -421,11 +529,20 @@ async def test_integration_with_matrixapi_server(migrated):
         moved_events.append(event)
         moved.set()
 
+    @bot.on_my_turn
+    async def on_my_turn(turn: mxb.Turn):
+        my_turns.append(turn)
+
     try:
         await bot.start()
         me = await bot.wait_until_ready(timeout=5)
         assert me.kind == "bot" and me.handle == "echo"
         assert bot.whereami().slug == "square"
+        for _ in range(100):
+            if my_turns:
+                break
+            await asyncio.sleep(0.01)
+        assert my_turns and my_turns[0].is_mine is True
 
         await bot.say("привет. *осматривается*")
         await asyncio.wait_for(message_event_seen.wait(), 5)

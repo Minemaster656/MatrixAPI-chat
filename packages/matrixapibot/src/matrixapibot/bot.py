@@ -24,6 +24,7 @@ from .types import (
     Presence,
     Room,
     ServerError,
+    Turn,
     parse_datetime,
 )
 
@@ -71,6 +72,7 @@ class Bot:
         self.location: Location | None = None
         self.occupants: tuple[Account, ...] = ()
         self.exits: tuple[Exit, ...] = ()
+        self.turn: Turn | None = None
 
         self._handlers: dict[str, list[Callable[..., Any]]] = {}
         self._outbox: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=OUTBOX_SIZE)
@@ -109,6 +111,14 @@ class Bot:
 
     def on_moved(self, func: Callable[..., Any]) -> Callable[..., Any]:
         return self._on("moved")(func)
+
+    def on_turn(self, func: Callable[..., Any]) -> Callable[..., Any]:
+        """Событие на любое изменение очерёдности ходов."""
+        return self._on("turn")(func)
+
+    def on_my_turn(self, func: Callable[..., Any]) -> Callable[..., Any]:
+        """Событие начала хода самого бота."""
+        return self._on("my_turn")(func)
 
     def on_notice(self, func: Callable[..., Any]) -> Callable[..., Any]:
         return self._on("notice")(func)
@@ -152,6 +162,9 @@ class Bot:
 
     async def emote(self, text: str) -> None:
         self._enqueue({"type": "emote", "text": text})
+
+    async def comment(self, text: str) -> None:
+        self._enqueue({"type": "comment", "text": text})
 
     async def move(self, slug: str) -> None:
         self._enqueue({"type": "action", "action": "move", "target": slug})
@@ -354,8 +367,11 @@ class Bot:
                 self.exits = tuple(
                     Exit.from_public(item) for item in data.get("exits") or ()
                 )
+                self.turn = self._parse_turn(data.get("turn"))
                 self._connected.set()
                 await self._dispatch("ready", self.me)
+                if self.turn is not None:
+                    await self._dispatch_turn(self.turn)
             elif event_type == "message":
                 payload = data.get("message") or {}
                 author_data = payload.get("author")
@@ -394,7 +410,17 @@ class Bot:
                 self.location = location
                 self.occupants = occupants
                 self.exits = exits
+                turn = self._parse_turn(data.get("turn"))
+                if turn is not None:
+                    self.turn = turn
                 await self._dispatch("moved", Moved(location, occupants, exits))
+                if turn is not None:
+                    await self._dispatch_turn(turn)
+            elif event_type == "turn":
+                turn = self._parse_turn(data.get("turn"))
+                if turn is not None:
+                    self.turn = turn
+                    await self._dispatch_turn(turn)
             elif event_type == "notice":
                 await self._dispatch("notice", Notice(str(data.get("text", ""))))
             elif event_type == "error":
@@ -426,3 +452,31 @@ class Bot:
                 raise
             except Exception:
                 logger.exception("Ошибка в обработчике события %s", name)
+
+    def _parse_turn(self, payload: Any) -> Turn | None:
+        if not isinstance(payload, dict):
+            return None
+        order = tuple(Account.from_public(item) for item in payload.get("order") or ())
+        current_data = payload.get("current")
+        current = (
+            Account.from_public(current_data)
+            if isinstance(current_data, dict)
+            else None
+        )
+        remaining = payload.get("remaining")
+        return Turn(
+            location_id=int(payload.get("location_id", 0)),
+            order=order,
+            current=current,
+            free=bool(payload.get("free", False)),
+            deadline=parse_datetime(payload.get("deadline")),
+            remaining=float(remaining) if isinstance(remaining, (int, float)) else None,
+            is_mine=bool(
+                self.me is not None and current is not None and current.id == self.me.id
+            ),
+        )
+
+    async def _dispatch_turn(self, turn: Turn) -> None:
+        await self._dispatch("turn", turn)
+        if turn.is_mine:
+            await self._dispatch("my_turn", turn)

@@ -160,7 +160,10 @@ class Message(Base):
 
     __tablename__ = "messages"
     __table_args__ = (
-        CheckConstraint("kind IN ('say', 'emote', 'system')", name="ck_messages_kind"),
+        CheckConstraint(
+            "kind IN ('say', 'emote', 'system', 'comment')",
+            name="ck_messages_kind",
+        ),
         Index("ix_messages_location_id_id", "location_id", "id"),
     )
 

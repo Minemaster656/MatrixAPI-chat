@@ -14,11 +14,15 @@ async def on_ready(me: mxb.Me):
 
 @bot.on_message
 async def on_message(msg: mxb.Message):
-    if msg.author and msg.author.id == bot.me.id:
+    if msg.author and bot.me and msg.author.id == bot.me.id:
         return
     if "привет" in msg.text.lower():
         await msg.send("привет. *осматривается*")
         await msg.move("tavern")
+
+@bot.on_my_turn
+async def on_my_turn(turn: mxb.Turn):
+    print("Мой ход!", turn.remaining)
 
 bot.run()
 ```

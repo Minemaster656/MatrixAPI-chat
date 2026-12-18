@@ -10,6 +10,7 @@
     input: document.getElementById("chat-input"),
     occupants: document.getElementById("occupants"),
     exits: document.getElementById("exits"),
+    turn: document.getElementById("turn-info"),
     locName: document.getElementById("loc-name"),
     locIcon: document.getElementById("loc-icon"),
     loadMore: document.getElementById("load-more"),
@@ -24,6 +25,9 @@
   let hasMore = false;
   let ws = null;
   let pingTimer = null;
+  let currentTurn = null;
+  let turnDeadline = null;
+  let turnTicker = null;
 
   // --- утилиты ---
 
@@ -153,6 +157,24 @@
       return li;
     }
 
+    if (message.kind === "comment") {
+      li.className = "msg msg-comment";
+      const time = document.createElement("span");
+      time.className = "msg-time";
+      time.textContent = formatTime(message.created_at);
+
+      const author = profileLink(message.author, "msg-author");
+      author.textContent = message.author.display_name;
+      author.style.color = message.author.accent_color;
+
+      const body = document.createElement("div");
+      body.className = "msg-body";
+      body.textContent = `// ${message.text}`;
+
+      li.append(time, author, body);
+      return li;
+    }
+
     li.className = message.kind === "emote" ? "msg msg-emote" : "msg";
 
     const time = document.createElement("span");
@@ -214,6 +236,53 @@
     showEphemeral(text, "notice");
   }
 
+  // --- очерёдность ходов ---
+
+  function formatCountdown(seconds) {
+    const minutes = Math.floor(seconds / 60);
+    const rest = seconds % 60;
+    return `${minutes}:${String(rest).padStart(2, "0")}`;
+  }
+
+  function updateTurnLabel() {
+    if (!els.turn) return;
+    const turn = currentTurn;
+    if (!turn || !turn.order || turn.order.length === 0) {
+      els.turn.textContent = "—";
+      els.turn.classList.remove("turn-mine");
+      return;
+    }
+    if (turn.free) {
+      els.turn.textContent = "Свободный ход — может начать любой";
+      els.turn.classList.remove("turn-mine");
+      return;
+    }
+    const current = turn.current;
+    if (!current) {
+      els.turn.textContent = "—";
+      els.turn.classList.remove("turn-mine");
+      return;
+    }
+    const mine = Boolean(self && current.id === self.id);
+    let text = mine ? "Ваш ход" : `Ходит ${current.display_name}`;
+    if (turnDeadline) {
+      const left = Math.max(0, Math.round((turnDeadline - Date.now()) / 1000));
+      text += ` · ${formatCountdown(left)}`;
+    }
+    els.turn.textContent = text;
+    els.turn.classList.toggle("turn-mine", mine);
+  }
+
+  function renderTurn(turn) {
+    currentTurn = turn || null;
+    turnDeadline =
+      currentTurn && currentTurn.deadline ? Date.parse(currentTurn.deadline) : null;
+    updateTurnLabel();
+    if (!turnTicker) {
+      turnTicker = setInterval(updateTurnLabel, 1000);
+    }
+  }
+
   // --- история ---
 
   async function fetchHistory(before = null) {
@@ -268,6 +337,7 @@
         }
         renderOccupants(event.occupants);
         renderExits(event.exits);
+        renderTurn(event.turn || null);
         fetchHistory(null);
         break;
       }
@@ -287,10 +357,15 @@
         applyLocation(event.location);
         renderOccupants(event.occupants);
         renderExits(event.exits);
+        renderTurn(event.turn || null);
         messageById.clear();
         hasMore = false;
         els.loadMore.hidden = true;
         fetchHistory(null);
+        break;
+      }
+      case "turn": {
+        renderTurn(event.turn || null);
         break;
       }
       case "notice": {
@@ -358,6 +433,18 @@
     if (!text) return;
     if (!ws || ws.readyState !== WebSocket.OPEN) {
       showEphemeralError("Нет соединения — сообщение не отправлено");
+      return;
+    }
+    const isComment = text.startsWith("//");
+    if (
+      !isComment &&
+      currentTurn &&
+      !currentTurn.free &&
+      currentTurn.current &&
+      self &&
+      currentTurn.current.id !== self.id
+    ) {
+      showEphemeralError(`Сейчас не ваш ход. Ходит ${currentTurn.current.display_name}.`);
       return;
     }
     ws.send(JSON.stringify({ type: "say", text }));

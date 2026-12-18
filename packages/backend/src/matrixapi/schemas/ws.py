@@ -1,9 +1,10 @@
 """Сериализация сущностей в конверты WebSocket-протокола."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from matrixapi.db.models import Account, Location, LocationEdge, Message
+from matrixapi.realtime.turns import TurnSnapshot
 
 
 def iso_utc(value: datetime) -> str:
@@ -64,14 +65,18 @@ def hello_event(
     location: Location,
     occupants: list[Account],
     exits: list[dict[str, Any]],
+    turn: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    return {
+    payload: dict[str, Any] = {
         "type": "hello",
         "self": account_public(account),
         "location": location_public(location),
         "occupants": [account_public(item) for item in occupants],
         "exits": exits,
     }
+    if turn is not None:
+        payload["turn"] = turn
+    return payload
 
 
 def presence_event(location_id: int, occupants: list[Account]) -> dict[str, Any]:
@@ -86,13 +91,41 @@ def moved_event(
     location: Location,
     occupants: list[Account],
     exits: list[dict[str, Any]],
+    turn: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    return {
+    payload: dict[str, Any] = {
         "type": "moved",
         "location": location_public(location),
         "occupants": [account_public(item) for item in occupants],
         "exits": exits,
     }
+    if turn is not None:
+        payload["turn"] = turn
+    return payload
+
+
+def turn_public(snapshot: TurnSnapshot) -> dict[str, Any]:
+    deadline = None
+    if snapshot.remaining is not None:
+        deadline = iso_utc(
+            datetime.now(timezone.utc) + timedelta(seconds=snapshot.remaining)
+        )
+    return {
+        "location_id": snapshot.location_id,
+        "order": [account_public(item) for item in snapshot.order],
+        "current": account_public(snapshot.current)
+        if snapshot.current is not None
+        else None,
+        "free": snapshot.free,
+        "deadline": deadline,
+        "remaining": round(snapshot.remaining, 3)
+        if snapshot.remaining is not None
+        else None,
+    }
+
+
+def turn_event(snapshot: TurnSnapshot) -> dict[str, Any]:
+    return {"type": "turn", "turn": turn_public(snapshot)}
 
 
 def notice_event(text: str) -> dict[str, Any]:

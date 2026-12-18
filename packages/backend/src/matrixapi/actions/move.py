@@ -4,11 +4,13 @@ from typing import Any
 
 from matrixapi.actions.base import ActionContext, ActionResult
 from matrixapi.db.models import Account
+from matrixapi.realtime.turn_events import announce_turn
 from matrixapi.schemas.ws import (
     exit_public,
     message_public,
     moved_event,
     presence_event,
+    turn_public,
 )
 from matrixapi.services.chat import system_message
 from matrixapi.services.world import (
@@ -52,6 +54,7 @@ class MoveAction:
             )
 
         old_location = await get_location(ctx.session, actor.current_location_id)
+        old_location_id = actor.current_location_id
         actor.current_location_id = target.id
         await ctx.session.commit()
 
@@ -59,8 +62,14 @@ class MoveAction:
         ctx.account.current_location_id = target.id
         connection = ctx.connection
         hub = ctx.hub
+        turns = ctx.turns
         if connection is not None:
             await hub.move(connection, target.id)
+            turns.leave(old_location_id, actor.id)
+            turns.join(target.id, actor)
+
+        new_turn = turns.snapshot(target.id)
+        turn_payload = turn_public(new_turn) if new_turn is not None else None
 
         if old_location is not None:
             leave_msg = await system_message(
@@ -79,13 +88,19 @@ class MoveAction:
         if connection is not None:
             await hub.send(
                 connection,
-                moved_event(target, hub.occupants(target.id), exits),
+                moved_event(
+                    target,
+                    hub.occupants(target.id),
+                    exits,
+                    turn=turn_payload,
+                ),
             )
         if old_location is not None:
             await hub.broadcast(
                 old_location.id,
                 presence_event(old_location.id, hub.occupants(old_location.id)),
             )
+            await announce_turn(hub, turns, old_location.id)
             leave_event = {
                 "type": "message",
                 "message": message_public(leave_msg),
@@ -95,6 +110,7 @@ class MoveAction:
         await hub.broadcast(
             target.id, presence_event(target.id, hub.occupants(target.id))
         )
+        await announce_turn(hub, turns, target.id)
         await hub.broadcast(
             target.id,
             {"type": "message", "message": message_public(enter_msg)},

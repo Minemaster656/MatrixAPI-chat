@@ -47,8 +47,13 @@ def expect(ws, event_type: str) -> dict:
 
 def barrier(ws) -> None:
     ws.send_json({"type": "ping"})
-    event = ws.receive_json()
-    assert event == {"type": "pong"}, f"Неожиданное событие перед pong: {event!r}"
+    while True:
+        event = ws.receive_json()
+        if event == {"type": "pong"}:
+            return
+        assert event["type"] in {"turn", "presence", "message"}, (
+            f"Неожиданное событие перед pong: {event!r}"
+        )
 
 
 # --- переход и уведомления ---
@@ -112,15 +117,21 @@ def test_go_moves_actor_and_notifies_both_rooms(register, client, migrated):
 
                 assert location_of(migrated, "alice") == "tavern"
 
-                # После перехода Алиса и Чарли видят сообщения друг друга,
-                # а Боб в площади — нет.
-                alice.send_json({"type": "say", "text": "привет из таверны"})
+                # После перехода ход у Чарли (он был в таверне раньше),
+                # затем у Алисы. Оба видят сообщения друг друга, Боб — нет.
+                charlie.send_json({"type": "say", "text": "привет из таверны"})
                 seen = expect(charlie, "message")["message"]
                 assert seen["text"] == "привет из таверны"
+                assert seen["author"]["handle"] == "charlie"
+                seen = expect(alice, "message")["message"]
+                assert seen["text"] == "привет из таверны"
+                assert seen["author"]["handle"] == "charlie"
+
+                alice.send_json({"type": "say", "text": "ответ из таверны"})
+                seen = expect(charlie, "message")["message"]
+                assert seen["text"] == "ответ из таверны"
                 assert seen["author"]["handle"] == "alice"
-                assert (
-                    expect(alice, "message")["message"]["text"] == "привет из таверны"
-                )
+                assert expect(alice, "message")["message"]["text"] == "ответ из таверны"
 
                 time.sleep(0.05)
                 barrier(bob)
@@ -142,6 +153,7 @@ def test_go_moves_actor_and_notifies_both_rooms(register, client, migrated):
         ("square", "system", "Алиса покидает локацию"),
         ("tavern", "system", "Алиса входит в локацию"),
         ("tavern", "say", "привет из таверны"),
+        ("tavern", "say", "ответ из таверны"),
         ("square", "say", "привет из площади"),
     ]
 

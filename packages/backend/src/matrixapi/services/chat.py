@@ -12,14 +12,31 @@ class ChatError(ValueError):
         self.code = code
 
 
+def normalize_comment(text: str, max_length: int) -> str:
+    """Нон-РП комментарий: снимает ``//``, не участвует в очерёдности ходов."""
+    text = (text or "").strip()
+    if text.startswith("//"):
+        text = text[2:].strip()
+    if not text:
+        raise ChatError("empty", "Пустой комментарий")
+    if len(text) > max_length:
+        raise ChatError(
+            "too_long", f"Слишком длинный комментарий (максимум {max_length})"
+        )
+    return text
+
+
 def normalize_outgoing(text: str, max_length: int) -> tuple[str, str]:
     """Определяет kind и чистит текст.
 
     - пустое / слишком длинное → ChatError;
+    - ``//...`` → comment, префикс снимается, ход не расходуется;
     - текст целиком в *звёздочках* → emote, звёздочки снимаются;
     - остальное → say; инлайн `*...*` остаётся в тексте (markdown сам сделает курсив).
     """
     text = (text or "").strip()
+    if text.startswith("//"):
+        return "comment", normalize_comment(text, max_length)
     if not text:
         raise ChatError("empty", "Пустое сообщение")
     if len(text) > max_length:

@@ -12,6 +12,8 @@ from matrixapi.db.engine import create_engine, create_session_factory
 from matrixapi.db.models import Location
 from matrixapi.db.seed import seed
 from matrixapi.realtime.hub import Hub
+from matrixapi.realtime.turn_events import announce_turn
+from matrixapi.realtime.turns import TurnManager
 
 
 @asynccontextmanager
@@ -24,12 +26,19 @@ async def lifespan(app: FastAPI):
     app.state.engine = engine
     app.state.session_factory = create_session_factory(engine)
     app.state.hub = Hub()
+    app.state.turns = TurnManager(settings.turn_timeout)
+
+    async def on_turn_expire(location_id: int) -> None:
+        await announce_turn(app.state.hub, app.state.turns, location_id)
+
+    app.state.turns.on_expire = on_turn_expire
 
     async with app.state.session_factory() as session:
         await seed(session)
 
     yield
 
+    await app.state.turns.close()
     await engine.dispose()
 
 

@@ -369,11 +369,15 @@ def test_ws_bot_query_token_and_human_presence(register, client, csrf):
             handles = {o["handle"] for o in presence["occupants"]}
             assert {"alice", "botty"} <= handles
 
+            # Первым ходит Алиса (она была в локации раньше бота).
+            human_ws.send_json({"type": "say", "text": "привет боту"})
+            first = expect(human_ws, "message")
+            assert first["message"]["author"]["handle"] == "alice"
+
             bot_ws.send_json({"type": "say", "text": "на связи"})
             message = expect(human_ws, "message")
             assert message["message"]["text"] == "на связи"
             assert message["message"]["author"]["handle"] == "botty"
-
         presence = expect(human_ws, "presence")
         handles = {o["handle"] for o in presence["occupants"]}
         assert "alice" in handles
