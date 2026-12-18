@@ -1,0 +1,13 @@
+.venv
+.env
+.git
+.gitignore
+.pytest_cache
+.ruff_cache
+.python-version
+data
+docs
+tests
+Session.vim
+__pycache__
+*.pyc

@@ -1,0 +1,27 @@
+services:
+  backend:
+    build: .
+    ports:
+      - "33217:33217"
+    environment:
+      MATRIXAPI_SECRET_KEY: ${MATRIXAPI_SECRET_KEY:-dev-insecure-change-me}
+      MATRIXAPI_BASE_URL: ${MATRIXAPI_BASE_URL:-http://localhost:33217}
+      MATRIXAPI_DATA_DIR: /data
+    volumes:
+      - matrixapi-data:/data
+    restart: unless-stopped
+
+  echo-bot:
+    build: .
+    profiles: ["bots"]
+    depends_on:
+      backend:
+        condition: service_healthy
+    command: ["python", "examples/echo_bot.py"]
+    environment:
+      MATRIXAPI_WS_URL: ws://backend:33217/ws/bot
+      MATRIXAPI_BOT_TOKEN: ${MATRIXAPI_BOT_TOKEN:?Укажите токен бота из /bots}
+    restart: unless-stopped
+
+volumes:
+  matrixapi-data:

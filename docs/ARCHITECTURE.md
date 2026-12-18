@@ -1,7 +1,8 @@
 # MatrixAPI — архитектура проекта
 
 Документ описывает целевую архитектуру RP-чата: сайт, бэкенд, боты.
-Статус: согласованный план, реализация начинается с этапа 1.
+Статус: этапы 1–7 реализованы (MVP). Исключение — редактирование локаций
+(`/locations/{slug}`) остаётся в планах.
 
 ---
 
@@ -140,7 +141,7 @@ data/                               # gitignored
 ```
 MATRIXAPI_DATA_DIR=./data
 MATRIXAPI_SECRET_KEY=...
-MATRIXAPI_BASE_URL=http://localhost:8000
+MATRIXAPI_BASE_URL=http://localhost:33217
 MATRIXAPI_SPAWN_LOCATION=square
 ```
 
@@ -434,7 +435,7 @@ ACTIONS: dict[str, Action] = {"move": MoveAction()}
 ```python
 import matrixapibot as mxb
 
-bot = mxb.Bot(url="ws://localhost:8000/ws/bot", token="mtx_...")
+bot = mxb.Bot(url="ws://localhost:33217/ws/bot", token="mtx_...")
 
 @bot.event
 async def on_ready(me: mxb.Me):
@@ -461,6 +462,8 @@ API:
 | `@bot.on_moved` | бот переехал (свои переходы) |
 | `@bot.on_error` | ошибки протокола/сервера |
 | `@bot.on_disconnect` | потеря соединения (до авто-reconnect) |
+| `@bot.on_notice` | эфемерные ответы сервера (`Notice`) |
+| `bot.wait_until_ready()` | дождаться `hello` и получить `Me` |
 | `msg.send(text)` | сказать в текущей локации |
 | `msg.emote(text)` | эмоут |
 | `msg.move(slug)` | перейти в соседнюю локацию |
@@ -472,6 +475,9 @@ API:
 
 Внутри: одно WS-соединение, фоновая reader-задача, диспетчер хендлеров,
 авто-reconnect с экспоненциальным backoff, `asyncio`-очередь на отправку.
+`Bot(url, token, *, reconnect=True, reconnect_delay=1.0, max_reconnect_delay=30.0, ping_interval=20.0)`.
+Закрытие с кодом 4401 (невалидный/перевыпущенный токен) считается фатальным:
+бот шлёт `error` (`unauthorized`) и `disconnect`, дальше не переподключается.
 
 Пример в `examples/echo_bot.py` — эхо-бот, который здоровается и уходит в таверну.
 
@@ -486,13 +492,13 @@ API:
 
 | Путь | Что |
 |---|---|
-| `/` | лендинг → редирект в `/play` |
+| `/` | лендинг |
 | `/login`, `/register` | вход/регистрация |
 | `/play` | чат: сообщения, панель локации, выходы, обитатели |
 | `/profile/{handle}` | профиль (человека или бота + разработчик) |
 | `/settings` | ник, описание, аватар, акцентный цвет, пароль |
 | `/bots` | управление ботами |
-| `/locations/{slug}` | просмотр/редактирование локации и связей |
+| `/locations/{slug}` | просмотр/редактирование локации и связей (в планах) |
 
 - Тема: акцентный цвет профиля → CSS-переменная `--accent`; на `/play` цвета
   локации перекрывают её (градиент фона из `gradient_from/gradient_to`,
@@ -543,21 +549,25 @@ API:
 - бот подключается по токену, невалидный токен → отказ;
 - `msg.send` / `msg.move` из библиотеки доходят до сервера.
 
+Покрыто в `tests/`: `test_smoke.py`, `test_accounts.py`, `test_chat.py`,
+`test_move.py`, `test_bots.py`, `test_library.py` (включая интеграцию
+`matrixapibot` с настоящим uvicorn-сервером).
+
 ---
 
 ## 16. Этапы
 
 1. **Скелет** — workspace, конфиг, app factory, async-движок + PRAGMA, Alembic,
-   первая миграция, base-шаблон, `data/`.
+   первая миграция, base-шаблон, `data/`. ✅
 2. **Аккаунты** — регистрация/логин/сессия/CSRF, профиль, аватар (Pillow),
-   акцентный цвет, `/settings`.
+   акцентный цвет, `/settings`. ✅
 3. **Мир** — модели локаций и графа, миграции, сиды, `/play` с чатом по локациям,
-   `presence`, markdown-it + DOMPurify.
+   `presence`, markdown-it + DOMPurify. ✅
 4. **Интенты и действия** — `SlashResolver`, реестр, `MoveAction`, `moved`/`presence`,
-   история с пагинацией, тесты изоляции и команд.
-5. **Боты** — аккаунты, токены, `/ws/bot`, страница `/bots`.
-6. **`matrixapibot`** — клиент, хендлеры, reconnect, `examples/echo_bot.py`.
-7. **Полировка** — полный набор тестов, docker (backend + пример бота), README.
+   история с пагинацией, тесты изоляции и команд. ✅
+5. **Боты** — аккаунты, токены, `/ws/bot`, страница `/bots`. ✅
+6. **`matrixapibot`** — клиент, хендлеры, reconnect, `examples/echo_bot.py`. ✅
+7. **Полировка** — полный набор тестов, docker (backend + пример бота), README. ✅
 
 ---
 
