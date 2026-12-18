@@ -444,10 +444,29 @@ textarea {
 }
 
 .exit {
+  display: block;
+  font-size: 14px;
+}
+
+.exit-button {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 14px;
+  width: 100%;
+  padding: 6px 8px;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.exit-button:hover,
+.exit-button:focus-visible {
+  border-color: var(--accent);
+  background: rgba(255, 255, 255, 0.08);
 }
 
 .exit-icon {
@@ -598,6 +617,17 @@ textarea {
   color: var(--text-secondary);
   font-size: 13px;
   font-style: italic;
+}
+
+.msg-notice {
+  display: block;
+  text-align: center;
+  color: var(--text-secondary);
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 13px;
 }
 
 .msg-error {

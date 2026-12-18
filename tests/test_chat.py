@@ -167,8 +167,14 @@ def test_validation_and_errors(register, client):
         ws.send_json({"type": "unknown"})
         assert expect(ws, "error")["code"] == "unknown_event"
 
-        ws.send_json({"type": "action", "action": "move", "target": "tavern"})
-        assert expect(ws, "error")["code"] == "not_implemented"
+        ws.send_json({"type": "action", "action": "move"})
+        assert expect(ws, "error")["code"] == "no_target"
+
+        ws.send_json({"type": "action", "action": "teleport"})
+        assert expect(ws, "error")["code"] == "unknown_action"
+
+        ws.send_json({"type": "action", "action": 42})
+        assert expect(ws, "error")["code"] == "bad_action"
 
         barrier(ws)
 

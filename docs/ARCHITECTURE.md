@@ -329,6 +329,9 @@ class Hub:
  "occupants": [ /* ... */ ],
  "exits": [{"slug": "square", "name": "Площадь", "label": "дверь"}]}
 
+// эфемерный ответ только автору (справка, список выходов) — в историю не пишется
+{"type": "notice", "text": "Выходы: tavern (Таверна). Перейти: /go <slug>"}
+
 // ошибка — адресно
 {"type": "error", "code": "no_exit", "message": "Нет выхода в tavern"}
 ```
@@ -365,11 +368,16 @@ class Hub:
 | `/go <slug>` | переход в соседнюю локацию; без аргумента — список выходов |
 | `/help` | краткая справка |
 
+Ответ-подсказка (`/go` без аргумента, `/help`, неизвестная команда) приходит
+только автору событием `notice`. Команда не сохраняется в чат. Явный `emote`
+с текстом, начинающимся с `/`, командой не считается.
+
 `intents/base.py` объявляет протокол:
 
 ```python
 class Resolver(Protocol):
-    async def resolve(self, text: str, ctx: IntentContext) -> Intent | None: ...
+    async def resolve(self, text: str, ctx: IntentContext)
+        -> Intent | Reply | None: ...
 ```
 
 MVP-реализация — `SlashResolver`. Позже рядом встаёт `ClassifierResolver`
@@ -383,9 +391,10 @@ MVP-реализация — `SlashResolver`. Позже рядом встаёт
 ```python
 @dataclass
 class ActionContext:
-    actor: Account
+    account: Account
     session: AsyncSession
     hub: Hub
+    connection: Connection | None = None
 
 class Action(Protocol):
     name: str
@@ -395,12 +404,15 @@ ACTIONS: dict[str, Action] = {"move": MoveAction()}
 ```
 
 `MoveAction`:
-1. проверяет, что ребро `actor.current_location_id -> target` существует;
-2. обновляет `current_location_id`;
-3. шлёт актору `moved`, обеим локациям — `presence`;
-4. пишет `system`-сообщение о входе/выходе.
+1. проверяет существование локации, что актор не уже в ней и что ребро
+   `current_location_id -> target` есть (цель регистронезависима);
+2. обновляет `current_location_id` и переносит соединение в другую комнату Hub;
+3. шлёт актору `moved`, обеим локациям — `presence` (старая без актора);
+4. пишет `system`-сообщения «покидает локацию» / «входит в локацию» и рассылает их.
 
 Ошибки — `ActionResult(ok=False, code="no_exit", message=...)` → конверт `error`.
+Конверт `action` (`{"type": "action", "action": "move", "target": "tavern"}`)
+проходит через тот же реестр, что и `Intent` от резолвера.
 
 ---
 

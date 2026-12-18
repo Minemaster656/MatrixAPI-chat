@@ -95,5 +95,9 @@ def moved_event(
     }
 
 
+def notice_event(text: str) -> dict[str, Any]:
+    return {"type": "notice", "text": text}
+
+
 def error_event(code: str, message: str) -> dict[str, Any]:
     return {"type": "error", "code": code, "message": message}

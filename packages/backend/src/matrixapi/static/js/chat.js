@@ -99,6 +99,11 @@
       const li = document.createElement("li");
       li.className = "exit";
 
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "exit-button";
+      button.title = `Перейти: /go ${exit.slug}`;
+
       const icon = document.createElement("span");
       icon.className = "exit-icon";
       icon.textContent = exit.icon || "→";
@@ -106,14 +111,16 @@
       const name = document.createElement("span");
       name.textContent = exit.name;
 
-      li.append(icon, name);
+      button.append(icon, name);
 
       if (exit.label) {
         const label = document.createElement("span");
         label.className = "muted";
         label.textContent = `· ${exit.label}`;
-        li.append(label);
+        button.append(label);
       }
+      button.addEventListener("click", () => sendCommand(`/go ${exit.slug}`));
+      li.append(button);
       els.exits.append(li);
     }
     if (exits.length === 0) {
@@ -191,12 +198,20 @@
     renderAllMessages();
   }
 
-  function showEphemeralError(text) {
+  function showEphemeral(text, variant) {
     const li = document.createElement("li");
-    li.className = "msg msg-error";
+    li.className = `msg msg-${variant}`;
     li.textContent = text;
     els.messages.append(li);
     els.messages.scrollTop = els.messages.scrollHeight;
+  }
+
+  function showEphemeralError(text) {
+    showEphemeral(text, "error");
+  }
+
+  function showNotice(text) {
+    showEphemeral(text, "notice");
   }
 
   // --- история ---
@@ -278,6 +293,10 @@
         fetchHistory(null);
         break;
       }
+      case "notice": {
+        showNotice(event.text || "");
+        break;
+      }
       case "error": {
         showEphemeralError(event.message || event.code);
         break;
@@ -323,6 +342,15 @@
   }
 
   // --- отправка ---
+
+  function sendCommand(text) {
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      showEphemeralError("Нет соединения — команда не отправлена");
+      return false;
+    }
+    ws.send(JSON.stringify({ type: "say", text }));
+    return true;
+  }
 
   els.form.addEventListener("submit", (event) => {
     event.preventDefault();

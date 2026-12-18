@@ -6,14 +6,18 @@ from urllib.parse import urlsplit
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from matrixapi.actions.registry import run_action
 from matrixapi.core.config import get_settings
 from matrixapi.db.models import Account
+from matrixapi.intents.base import Intent, IntentContext, Reply
+from matrixapi.intents.slash import SLASH_RESOLVER
 from matrixapi.realtime.connection import Connection
 from matrixapi.schemas.ws import (
     error_event,
     exit_public,
     hello_event,
     message_public,
+    notice_event,
     presence_event,
 )
 from matrixapi.services.chat import ChatError, create_message, normalize_outgoing
@@ -117,7 +121,18 @@ async def _receive_loop(connection: Connection) -> None:
                 connection, data, force_kind="emote" if event_type == "emote" else None
             )
         elif event_type == "action":
-            await _error(connection, "not_implemented", "Действия пока недоступны")
+            action_name = data.get("action")
+            if not isinstance(action_name, str) or not action_name:
+                await _error(
+                    connection, "bad_action", "Поле action должно быть строкой"
+                )
+                continue
+            payload = {
+                key: value
+                for key, value in data.items()
+                if key not in ("type", "action")
+            }
+            await run_action(connection, action_name, payload)
         else:
             await _error(
                 connection, "unknown_event", f"Неизвестный тип события: {event_type!r}"
@@ -136,6 +151,10 @@ async def _handle_message(
         await hub.send(
             connection, error_event("bad_message", "Поле text должно быть строкой")
         )
+        return
+
+    if force_kind is None and text.strip().startswith("/"):
+        await _handle_command(connection, text)
         return
 
     try:
@@ -158,6 +177,19 @@ async def _handle_message(
         connection.location_id,
         {"type": "message", "message": message_public(message)},
     )
+
+
+async def _handle_command(connection: Connection, text: str) -> None:
+    app = connection.websocket.app
+    hub = app.state.hub
+    async with app.state.session_factory() as session:
+        resolution = await SLASH_RESOLVER.resolve(
+            text, IntentContext(session=session, account=connection.account)
+        )
+    if isinstance(resolution, Reply):
+        await hub.send(connection, notice_event(resolution.text))
+    elif isinstance(resolution, Intent):
+        await run_action(connection, resolution.action, resolution.payload)
 
 
 async def _error(connection: Connection, code: str, message: str) -> None:

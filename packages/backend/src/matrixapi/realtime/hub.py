@@ -31,6 +31,18 @@ class Hub:
             if not owned:
                 del self._by_account[connection.account.id]
 
+    async def move(self, connection: Connection, location_id: int) -> None:
+        """Переносит соединение в другую комнату (без рассылки событий)."""
+        if connection.location_id == location_id:
+            return
+        old_room = self._rooms.get(connection.location_id)
+        if old_room is not None:
+            old_room.discard(connection)
+            if not old_room:
+                del self._rooms[connection.location_id]
+        connection.location_id = location_id
+        self._rooms[location_id].add(connection)
+
     def occupants(self, location_id: int) -> list[Account]:
         """Уникальные аккаунты, которые сейчас онлайн в локации."""
         unique: dict[int, Account] = {}
