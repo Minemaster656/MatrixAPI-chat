@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+
+{% block title %}Боты — MatrixAPI{% endblock %}
+
+{% block head %}
+  <style>
+    :root { --accent: {{ current_account.accent_color }}; }
+  </style>
+{% endblock %}
+
+{% block body %}
+  <main class="settings-page bots-page">
+    <h1>Боты</h1>
+
+    {% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
+
+    {% if new_token %}
+      <section class="card token-card">
+        <h2>
+          Токен бота
+          {% if token_bot %}«{{ token_bot.display_name }}»{% endif %}
+        </h2>
+        <p class="muted">
+          Сохраните токен сейчас — больше он показан не будет. Перевыпуск токена
+          отключит бота со старым токеном.
+        </p>
+        <pre class="token-box">{{ new_token }}</pre>
+        <p class="muted token-hint">
+          Подключение: <code>ws://{{ request.url.netloc }}/ws/bot</code> с заголовком
+          <code>Authorization: Bearer &lt;токен&gt;</code>.
+        </p>
+      </section>
+    {% endif %}
+
+    <section class="card">
+      <h2>Новый бот</h2>
+      <form method="post" action="/bots" class="form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+
+        <label class="field">
+          <span>Логин</span>
+          <input
+            name="handle"
+            pattern="[a-z0-9_]{3,32}"
+            maxlength="32"
+            autocapitalize="none"
+            autocomplete="off"
+            required
+          />
+          <small class="muted">3–32 символа: латиница, цифры и _</small>
+        </label>
+
+        <label class="field">
+          <span>Имя персонажа</span>
+          <input name="display_name" maxlength="64" required />
+        </label>
+
+        <label class="field field-inline">
+          <span>Акцентный цвет</span>
+          <input type="color" name="accent_color" value="#533483" />
+        </label>
+
+        <button type="submit" class="button">Создать бота</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>Мои боты</h2>
+      {% if bots %}
+        <ul class="bot-list">
+          {% for bot in bots %}
+            <li class="bot-row">
+              <a class="bot-main" href="/profile/{{ bot.handle }}">
+                {% with account=bot, size="md" %}{% include "_avatar.html" %}{% endwith %}
+                <span class="bot-names">
+                  <strong>{{ bot.display_name }}</strong>
+                  <span class="muted">
+                    @{{ bot.handle }}
+                    {% if bot.current_location %}
+                      · {{ bot.current_location.icon or "" }} {{ bot.current_location.name }}
+                    {% else %}
+                      · вне локаций
+                    {% endif %}
+                    · с {{ bot.created_at.strftime("%d.%m.%Y") }}
+                  </span>
+                </span>
+              </a>
+              <div class="bot-actions">
+                <form method="post" action="/bots/{{ bot.id }}/token" class="inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+                  <button type="submit" class="button button-sm button-ghost">
+                    Перевыпустить токен
+                  </button>
+                </form>
+                <form
+                  method="post"
+                  action="/bots/{{ bot.id }}/delete"
+                  class="inline"
+                  onsubmit="return confirm('Удалить бота «{{ bot.display_name }}»?');"
+                >
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+                  <button type="submit" class="button button-sm button-danger">Удалить</button>
+                </form>
+              </div>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="muted">Ботов пока нет.</p>
+      {% endif %}
+    </section>
+  </main>
+{% endblock %}

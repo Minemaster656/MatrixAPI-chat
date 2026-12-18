@@ -5,7 +5,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 from starlette.middleware.sessions import SessionMiddleware
 
-from matrixapi.api import auth, messages, pages, profiles, ws_human
+from matrixapi.api import auth, bots, messages, pages, profiles, ws_bot, ws_human
 from matrixapi.core.config import get_settings
 from matrixapi.core.templating import PACKAGE_DIR
 from matrixapi.db.engine import create_engine, create_session_factory
@@ -56,8 +56,10 @@ def create_app() -> FastAPI:
     app.include_router(pages.router)
     app.include_router(auth.router)
     app.include_router(profiles.router)
+    app.include_router(bots.router)
     app.include_router(messages.router)
     app.include_router(ws_human.router)
+    app.include_router(ws_bot.router)
 
     @app.get("/healthz")
     async def healthz(request: Request) -> dict:

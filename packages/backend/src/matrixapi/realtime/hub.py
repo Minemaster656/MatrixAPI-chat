@@ -43,6 +43,16 @@ class Hub:
         connection.location_id = location_id
         self._rooms[location_id].add(connection)
 
+    async def close_account(
+        self, account_id: int, *, code: int = 4401, reason: str = ""
+    ) -> None:
+        """Закрывает все соединения аккаунта (например, после перевыпуска токена)."""
+        for connection in list(self._by_account.get(account_id, ())):
+            try:
+                await connection.websocket.close(code=code, reason=reason)
+            except Exception:
+                pass
+
     def occupants(self, location_id: int) -> list[Account]:
         """Уникальные аккаунты, которые сейчас онлайн в локации."""
         unique: dict[int, Account] = {}
