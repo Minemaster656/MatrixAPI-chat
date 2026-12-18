@@ -61,4 +61,4 @@ app = create_app()
 def run() -> None:
     import uvicorn
 
-    uvicorn.run("matrixapi.main:app", host="127.0.0.1", port=8000, reload=True)
+    uvicorn.run("matrixapi.main:app", host="127.0.0.1", port=33217, reload=True)
