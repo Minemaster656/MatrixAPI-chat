@@ -48,7 +48,8 @@ class TurnManager:
 
     @staticmethod
     def _now() -> float:
-        return time.monotonic()
+        """Стенное время (epoch seconds) — дедлайны переживают перезапуск процесса."""
+        return time.time()
 
     def _cancel_timer(self, location: str) -> None:
         task = self._timers.pop(location, None)
@@ -223,3 +224,41 @@ class TurnManager:
             deadline=state.deadline,
             remaining=remaining,
         )
+
+    def get_persistable(self, location: str) -> dict | None:
+        """Сериализует состояние локации для записи в БД."""
+        state = self._states.get(location)
+        if state is None:
+            return None
+        return {
+            "order": [account.id for account in state.order],
+            "index": state.index,
+            "deadline": state.deadline,
+            "skipped": sorted(state.skipped),
+            "generation": state.generation,
+        }
+
+    def restore(
+        self, location: str, accounts_by_id: dict[int, Account], data: dict
+    ) -> bool:
+        """Восстанавливает состояние локации из данных БД и запускает таймер."""
+        order_ids = data.get("order") or []
+        order = [
+            accounts_by_id[account_id]
+            for account_id in order_ids
+            if account_id in accounts_by_id
+        ]
+        if not order:
+            return False
+        state = TurnState(order=order)
+        index = data.get("index")
+        if index is not None and 0 <= index < len(order):
+            state.index = index
+        deadline = data.get("deadline")
+        state.deadline = float(deadline) if deadline is not None else None
+        state.skipped = set(data.get("skipped") or [])
+        state.generation = int(data.get("generation") or 0)
+        self._states[location] = state
+        if state.index is not None and state.deadline is not None:
+            self._schedule(location, state)
+        return True

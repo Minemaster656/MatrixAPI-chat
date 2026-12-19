@@ -13,6 +13,8 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Integer,
+    JSON,
     String,
     Text,
     func,
@@ -125,4 +127,31 @@ class Message(Base):
 
     author: Mapped["Account | None"] = relationship(
         foreign_keys=[author_id], lazy="selectin"
+    )
+
+
+class LocationTurn(Base):
+    """Сохранённое состояние очерёдности ходов в одной локации.
+
+    Хранится в БД, чтобы таймер хода переживал перезагрузку сервера и
+    перезагрузку страницы клиента. Дедлайн — стенное UTC-время, а не
+    монотонные часы процесса.
+    """
+
+    __tablename__ = "location_turns"
+    __table_args__ = (Index("ix_location_turns_deadline", "deadline"),)
+
+    location_slug: Mapped[str] = mapped_column(String(64), primary_key=True)
+    order: Mapped[list[int]] = mapped_column(JSON, nullable=False, default=list)
+    index: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    deadline: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    skipped: Mapped[list[int]] = mapped_column(JSON, nullable=False, default=list)
+    generation: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
     )

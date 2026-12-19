@@ -30,6 +30,7 @@ from matrixapi.services.chat import (
     normalize_comment,
     normalize_outgoing,
 )
+from matrixapi.services.turns import TurnRepository
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +57,7 @@ async def serve_connection(websocket: WebSocket, account: Account) -> None:
 
     await hub.connect(connection)
     turns.join(location.slug, account)
+    await _persist_turn(app, location.slug, turns)
     try:
         snapshot = turns.snapshot(location.slug)
         await hub.send(
@@ -79,17 +81,29 @@ async def serve_connection(websocket: WebSocket, account: Account) -> None:
     finally:
         await hub.disconnect(connection)
         location_slug = connection.location
-        still_here = any(
-            occupant.id == account.id for occupant in hub.occupants(location_slug)
-        )
-        if not still_here:
-            turns.leave(location_slug, account.id)
         await hub.broadcast(
             location_slug,
             presence_event(location_slug, hub.occupants(location_slug)),
         )
-        if not still_here:
-            await announce_turn(hub, turns, location_slug)
+
+
+async def _persist_turn(app, location: str, turns) -> None:
+    """Сохраняет состояние хода локации в БД (или удаляет, если пусто)."""
+    async with app.state.session_factory() as session:
+        data = turns.get_persistable(location)
+        if data is None:
+            await TurnRepository.delete(session, location)
+        else:
+            await TurnRepository.save(
+                session,
+                location,
+                order=data["order"],
+                index=data["index"],
+                deadline=data["deadline"],
+                skipped=set(data["skipped"]),
+                generation=data["generation"],
+            )
+        await session.commit()
 
 
 async def _receive_loop(connection: Connection) -> None:
@@ -178,7 +192,8 @@ async def _handle_message(
             kind = force_kind
 
     if kind in ("say", "emote"):
-        await turns.refresh(location)
+        if await turns.refresh(location):
+            await _persist_turn(app, location, turns)
         if not turns.allowed(location, connection.account.id):
             snapshot = turns.snapshot(location)
             current_name = (
@@ -205,6 +220,7 @@ async def _handle_message(
         )
     if kind in ("say", "emote"):
         turns.consume(location, connection.account.id)
+        await _persist_turn(app, location, turns)
     await hub.broadcast(
         location,
         {"type": "message", "message": message_public(message)},
@@ -219,7 +235,8 @@ async def _handle_skip(connection: Connection) -> None:
     turns = app.state.turns
     location = connection.location
 
-    await turns.refresh(location)
+    if await turns.refresh(location):
+        await _persist_turn(app, location, turns)
     snapshot = turns.snapshot(location)
     if snapshot is None or snapshot.free or snapshot.current is None:
         await hub.send(
@@ -239,6 +256,7 @@ async def _handle_skip(connection: Connection) -> None:
     if not turns.skip_current(location):
         await hub.send(connection, error_event("no_turn", "Пропускать нечего."))
         return
+    await _persist_turn(app, location, turns)
     await announce_turn(hub, turns, location)
 
 
