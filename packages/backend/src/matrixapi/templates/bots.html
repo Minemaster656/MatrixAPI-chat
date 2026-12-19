@@ -27,7 +27,7 @@
         </p>
         <pre class="token-box">{{ new_token }}</pre>
         <p class="muted token-hint">
-          Подключение: <code>{{ websocket_scheme(request.url.hostname) }}://{{ request.url.netloc }}/ws/bot</code> с заголовком
+          Подключение: <code>{{ websocket_scheme(request) }}://{{ request.url.netloc }}/ws/bot</code> с заголовком
           <code>Authorization: Bearer &lt;токен&gt;</code>.
         </p>
       </section>

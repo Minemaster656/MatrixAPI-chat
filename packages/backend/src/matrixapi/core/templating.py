@@ -19,17 +19,18 @@ def _context_processor(request: Request) -> dict[str, Any]:
     }
 
 
-LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+def _request_scheme(request: Request) -> str:
+    """Схема запроса с учётом ``X-Forwarded-Proto`` от реверс-прокси."""
+    forwarded = request.headers.get("x-forwarded-proto", "")
+    proto = forwarded.split(",")[0].strip().lower()
+    if proto in ("http", "https"):
+        return proto
+    return request.url.scheme
 
 
-def _websocket_scheme(hostname: str | None) -> str:
-    """localhost — ``ws``, всё остальное — ``wss``.
-
-    Считаем по хосту, а не по схеме запроса: за реверс-прокси без forwarded-
-    заголовков публичный HTTPS-запрос выглядит как ``http``, и ``ws://`` на
-    публичном домене не подключится.
-    """
-    return "ws" if (hostname or "").lower() in LOCAL_HOSTS else "wss"
+def _websocket_scheme(request: Request) -> str:
+    """``ws`` для HTTP-запроса, ``wss`` для HTTPS."""
+    return "wss" if _request_scheme(request) == "https" else "ws"
 
 
 @pass_context
@@ -51,6 +52,7 @@ templates = Jinja2Templates(
 templates.env.globals["is_image_icon"] = is_image_icon
 templates.env.globals["icon_src"] = icon_src
 templates.env.globals["static_url"] = _static_url
+templates.env.globals["request_scheme"] = _request_scheme
 templates.env.globals["websocket_scheme"] = _websocket_scheme
 
 
