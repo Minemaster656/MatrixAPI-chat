@@ -95,20 +95,17 @@ def test_create_bot_shows_token_once(register, client, csrf, migrated):
 
     row = db_rows(
         migrated,
-        "SELECT kind, password_hash, developer_id, token_hash, current_location_id,"
+        "SELECT kind, password_hash, developer_id, token_hash, current_location_slug,"
         " accent_color FROM accounts WHERE handle = 'botty'",
     )[0]
-    kind, password_hash, developer_id, token_hash, location_id, accent_color = row
+    kind, password_hash, developer_id, token_hash, location_slug, accent_color = row
     assert kind == "bot"
     assert password_hash is None
     assert developer_id is not None
     assert token_hash == hashlib.sha256(token.encode()).hexdigest()
     assert token_hash != token
     assert accent_color == "#33aa55"
-    slug = db_rows(migrated, "SELECT slug FROM locations WHERE id = ?", (location_id,))[
-        0
-    ][0]
-    assert slug == "square"
+    assert location_slug == "square"
 
     # Токен больше не показывается — ни на странице, ни в списке.
     again = client.get("/bots")
@@ -320,8 +317,7 @@ def test_ws_bot_hello_say_emote_and_move(register, client, csrf, migrated):
         assert moved["location"]["slug"] == "tavern"
         slug = db_rows(
             migrated,
-            "SELECT l.slug FROM accounts a JOIN locations l"
-            " ON l.id = a.current_location_id WHERE a.handle = 'botty'",
+            "SELECT current_location_slug FROM accounts WHERE handle = 'botty'",
         )[0][0]
         assert slug == "tavern"
 

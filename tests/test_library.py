@@ -27,7 +27,6 @@ ALICE = {
     "accent_color": "#aa5533",
 }
 SQUARE = {
-    "id": 1,
     "slug": "square",
     "name": "Площадь",
     "icon": "🏙",
@@ -37,7 +36,6 @@ SQUARE = {
     "text_color": "#ffffff",
 }
 TAVERN = {
-    "id": 2,
     "slug": "tavern",
     "name": "Таверна",
     "icon": "🍺",
@@ -60,7 +58,7 @@ def message_event(msg_id: int, kind: str, text: str, author: dict | None) -> dic
         "type": "message",
         "message": {
             "id": msg_id,
-            "location_id": 1,
+            "location": "square",
             "kind": kind,
             "text": text,
             "created_at": "2026-12-19T12:00:00Z",
@@ -224,7 +222,7 @@ async def test_presence_notice_error_and_event_decorator():
             json.dumps(
                 {
                     "type": "presence",
-                    "location_id": 1,
+                    "location": "square",
                     "occupants": [BOT_SELF],
                 }
             )
@@ -261,7 +259,7 @@ async def test_presence_notice_error_and_event_decorator():
             await wait_event(done)
             await asyncio.sleep(0.05)
             assert [m.handle for m in ready] == ["echo"]
-            assert presence_events[0].location_id == 1
+            assert presence_events[0].location == "square"
             assert [o.handle for o in bot.occupants] == ["echo"]
             assert [n.text for n in notices] == ["Выходы: tavern"]
             assert errors[0].code == "no_exit"
@@ -358,9 +356,9 @@ async def test_unauthorized_close_is_fatal():
 
 
 async def test_turn_events_and_my_turn_handler():
-    def turn_payload(current, remaining, location_id=1):
+    def turn_payload(current, remaining, location="square"):
         return {
-            "location_id": location_id,
+            "location": location,
             "order": [BOT_SELF, ALICE],
             "current": current,
             "free": False,
@@ -396,7 +394,7 @@ async def test_turn_events_and_my_turn_handler():
                         }
                     ],
                     "turn": {
-                        "location_id": 2,
+                        "location": "tavern",
                         "order": [BOT_SELF],
                         "current": BOT_SELF,
                         "free": False,
@@ -448,12 +446,12 @@ async def test_turn_events_and_my_turn_handler():
             assert [turn.is_mine for turn in my_turns] == [True, True, True]
             assert [m.location.slug for m in moved_seen] == ["tavern"]
             assert bot.turn is not None
-            assert bot.turn.location_id == 2
+            assert bot.turn.location == "tavern"
             assert [a.handle for a in bot.turn.order] == ["echo"]
             assert bot.turn.is_mine is True
 
             await bot.comment("оос заметка")
-            standalone = mxb.Message(id=1, location_id=1, kind="say", text="x", bot=bot)
+            standalone = mxb.Message(id=1, location="square", kind="say", text="x", bot=bot)
             await standalone.comment("ещё заметка")
             await wait_event(sent_done)
             assert sent == [
@@ -487,26 +485,19 @@ async def test_integration_with_matrixapi_server(migrated):
     db_path = migrated.data_dir / "matrixapi.db"
     db = sqlite3.connect(db_path)
     try:
-        square_id = db.execute(
-            "SELECT id FROM locations WHERE slug = 'square'"
-        ).fetchone()[0]
-        tavern_id = db.execute(
-            "SELECT id FROM locations WHERE slug = 'tavern'"
-        ).fetchone()[0]
         db.execute(
             "INSERT INTO accounts (kind, handle, display_name, bio, accent_color,"
-            " current_location_id, password_hash)"
-            " VALUES ('human', 'dev', 'Разработчик', '', '#533483', ?, 'x')",
-            (square_id,),
+            " current_location_slug, password_hash)"
+            " VALUES ('human', 'dev', 'Разработчик', '', '#533483', 'square', 'x')"
         )
         dev_id = db.execute("SELECT id FROM accounts WHERE handle = 'dev'").fetchone()[
             0
         ]
         db.execute(
             "INSERT INTO accounts (kind, handle, display_name, bio, accent_color,"
-            " current_location_id, developer_id, token_hash)"
-            " VALUES ('bot', 'echo', 'Эхо', '', '#33aa55', ?, ?, ?)",
-            (square_id, dev_id, token_hash),
+            " current_location_slug, developer_id, token_hash)"
+            " VALUES ('bot', 'echo', 'Эхо', '', '#33aa55', 'square', ?, ?)",
+            (dev_id, token_hash),
         )
         db.commit()
     finally:
@@ -567,8 +558,7 @@ async def test_integration_with_matrixapi_server(migrated):
         db = sqlite3.connect(db_path)
         try:
             location_slug = db.execute(
-                "SELECT l.slug FROM accounts a JOIN locations l"
-                " ON l.id = a.current_location_id WHERE a.handle = 'echo'"
+                "SELECT current_location_slug FROM accounts WHERE handle = 'echo'"
             ).fetchone()[0]
             rows = db.execute(
                 "SELECT kind, text FROM messages"
@@ -579,7 +569,6 @@ async def test_integration_with_matrixapi_server(migrated):
             db.close()
         assert location_slug == "tavern"
         assert rows == [("say", "привет. *осматривается*"), ("emote", "машет рукой")]
-        assert tavern_id != square_id
     finally:
         await bot.close()
         server.should_exit = True

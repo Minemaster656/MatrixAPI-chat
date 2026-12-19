@@ -11,6 +11,7 @@ from typing import Any, Protocol
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from matrixapi.db.models import Account
+from matrixapi.services.world import World
 
 
 @dataclass(frozen=True)
@@ -30,6 +31,7 @@ class Reply:
 class IntentContext:
     session: AsyncSession
     account: Account
+    world: World
 
 
 Resolution = Intent | Reply | None

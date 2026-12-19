@@ -25,8 +25,7 @@ def db_exec(migrated, query: str, params: tuple = ()) -> None:
 def move_to(migrated, handle: str, slug: str) -> None:
     db_exec(
         migrated,
-        "UPDATE accounts SET current_location_id = (SELECT id FROM locations WHERE slug = ?)"
-        " WHERE handle = ?",
+        "UPDATE accounts SET current_location_slug = ? WHERE handle = ?",
         (slug, handle),
     )
 
@@ -116,7 +115,7 @@ def test_hello_presence_and_say(register, client, migrated):
         assert message["kind"] == "say"
         assert message["text"] == "привет *осматривается*"
         assert message["author"]["handle"] == "alice"
-        assert message["location_id"] == hello["location"]["id"]
+        assert message["location"] == hello["location"]["slug"]
 
         barrier(ws)
 
@@ -220,13 +219,11 @@ def test_messages_isolated_between_locations(register, client, migrated):
 
     square_messages = db_rows(
         migrated,
-        "SELECT m.text FROM messages m JOIN locations l ON l.id = m.location_id"
-        " WHERE l.slug = 'square'",
+        "SELECT text FROM messages WHERE location_slug = 'square'",
     )
     tavern_messages = db_rows(
         migrated,
-        "SELECT m.text FROM messages m JOIN locations l ON l.id = m.location_id"
-        " WHERE l.slug = 'tavern'",
+        "SELECT text FROM messages WHERE location_slug = 'tavern'",
     )
     assert square_messages == [("привет из площади",)]
     assert tavern_messages == [("привет из таверны",)]

@@ -1,19 +1,22 @@
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import HTMLResponse
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from matrixapi.core.deps import CurrentAccount, OptionalAccount, SessionDep
 from matrixapi.core.templating import render
-from matrixapi.db.models import Account, Location
+from matrixapi.db.models import Account
 from matrixapi.services.auth import normalize_handle
 
 router = APIRouter()
 
 
 @router.get("/", response_class=HTMLResponse)
-async def index(request: Request, session: SessionDep, account: OptionalAccount):
-    location_count = await session.scalar(select(func.count()).select_from(Location))
-    return render(request, "index.html", {"location_count": location_count or 0})
+async def index(request: Request, account: OptionalAccount):
+    return render(
+        request,
+        "index.html",
+        {"location_count": len(request.app.state.world)},
+    )
 
 
 @router.get("/profile/{handle}", response_class=HTMLResponse)
@@ -35,6 +38,7 @@ async def profile_page(
         "profile.html",
         {
             "profile": profile,
+            "location": request.app.state.world.get(profile.current_location_slug),
             "is_self": viewer is not None and viewer.id == profile.id,
         },
     )
@@ -42,4 +46,5 @@ async def profile_page(
 
 @router.get("/play", response_class=HTMLResponse)
 async def play_page(request: Request, account: CurrentAccount):
-    return render(request, "play.html", {"location": account.current_location})
+    location = request.app.state.world.get(account.current_location_slug)
+    return render(request, "play.html", {"location": location})

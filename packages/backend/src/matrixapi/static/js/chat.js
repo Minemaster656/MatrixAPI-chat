@@ -342,13 +342,13 @@
         break;
       }
       case "presence": {
-        if (currentLocation && event.location_id === currentLocation.id) {
+        if (currentLocation && event.location === currentLocation.slug) {
           renderOccupants(event.occupants);
         }
         break;
       }
       case "message": {
-        if (currentLocation && event.message.location_id === currentLocation.id) {
+        if (currentLocation && event.message.location === currentLocation.slug) {
           addMessage(event.message);
         }
         break;

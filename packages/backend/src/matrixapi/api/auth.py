@@ -84,6 +84,7 @@ async def register_submit(
             display_name=display_name,
             password=password,
             password_repeat=password_repeat,
+            world=request.app.state.world,
             spawn_location=settings.spawn_location,
         )
     except AccountError as exc:

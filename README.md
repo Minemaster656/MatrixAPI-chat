@@ -11,7 +11,9 @@ RP-чат: веб-сайт для людей, FastAPI-бэкенд состоя�
 - `packages/matrixapibot` — библиотека для ботов (единственная зависимость — `websockets`).
 - `examples/echo_bot.py` — пример бота: здоровается и уходит в таверну.
 - `tests` — pytest (аккаунты, чат, команды, боты, библиотека, интеграция с живым сервером).
-- `data/` — рабочая директория (БД, аватары), в git не попадает.
+- `data/` (если запускать с `--data-dir ./data`) — рабочая директория: БД, аватары,
+  `locations/*.json`; в git не попадает. По умолчанию данные лежат вне проекта:
+  `~/.local/share/matrixapi`.
 
 ## Быстрый старт
 
@@ -19,10 +21,16 @@ RP-чат: веб-сайт для людей, FastAPI-бэкенд состоя�
 
 ```bash
 uv sync
-cp .env.example .env   # по желанию, поправьте секрет
+cp .env.example .env   # по желанию, поправьте секрет и MATRIXAPI_DATA_DIR
 uv run alembic -c packages/backend/alembic.ini upgrade head
-uv run matrixapi
+uv run matrixapi                 # данные в ~/.local/share/matrixapi
+# или: uv run matrixapi --data-dir ./data
 ```
+
+Опции запуска: `--data-dir PATH` (переопределяет `MATRIXAPI_DATA_DIR`), `--host`
+(по умолчанию `127.0.0.1`), `--port` (`33217`), `--no-reload`. Alembic берёт
+каталог данных из `MATRIXAPI_DATA_DIR`/`.env` (или дефолт), аргумент `--data-dir`
+к нему не относится — при своём каталоге задайте `MATRIXAPI_DATA_DIR=./data`.
 
 Открыть <http://localhost:33217>. После регистрации вы попадёте в настройки,
 а «Играть» ведёт в `/play`. Полезные страницы и адреса:
@@ -52,6 +60,30 @@ uv run matrixapi
   и отображается в истории отдельным стилем.
 - `/go <slug>` — перейти в соседнюю локацию (либо клик по выходу в панели слева).
 - `/help` — справка; ответы на команды эфемерны и не попадают в историю чата.
+
+### Данные и локации
+
+Каталог данных (`--data-dir` или `MATRIXAPI_DATA_DIR`, по умолчанию
+`~/.local/share/matrixapi`):
+
+```
+<data>/
+  matrixapi.db              # аккаунты и сообщения (SQLAlchemy/Alembic)
+  avatars/<uuid>.webp       # аватары 512×512
+  locations/
+    square.json             # локации: slug, name, icon, цвета
+    tavern.json
+    edges.json              # рёбра графа: {"square": [{"to": "tavern", "label": "дверь"}], ...}
+```
+
+- Локации и рёбра графа живут в JSON-файлах, не в БД; мир читается при старте.
+- При первом запуске в пустом каталоге создаются две локации по умолчанию —
+  `square` и `tavern` с дверью между ними. Существующие файлы не перезаписываются.
+- Формат: `<slug>.json` — `slug`, `name`, `icon`, `gradient_from`, `gradient_to`,
+  `accent_color`, `text_color`; `edges.json` — словарь `откуда -> [{"to": куда,
+  "label": "..."}]` (направленные; для дороги туда-обратно нужны обе записи).
+- Ошибка в JSON (неизвестный slug в ребре и т.п.) валится на старте с понятным
+  сообщением. Изменения файлов подхватываются после перезапуска сервера.
 
 ## Боты
 
@@ -92,7 +124,7 @@ docker compose up --build -d
 ```
 
 Бэкенд поднимется на <http://localhost:33217>, миграции применятся при старте,
-данные хранятся в томе `matrixapi-data`.
+данные (БД, аватары, `locations/`) хранятся в томе `matrixapi-data` (`/data`).
 
 Пример бота в контейнере (после создания бота на `/bots`):
 
@@ -106,7 +138,7 @@ MATRIXAPI_BOT_TOKEN=mtx_... docker compose --profile bots up --build -d
 
 | Переменная | По умолчанию | Что |
 |---|---|---|
-| `MATRIXAPI_DATA_DIR` | `data` | директория БД и аватаров |
+| `MATRIXAPI_DATA_DIR` | `~/.local/share/matrixapi` | каталог БД, аватаров и `locations/` (флаг `--data-dir` важнее) |
 | `MATRIXAPI_DB_URL` | `sqlite+aiosqlite:///<data_dir>/matrixapi.db` | явный URL БД |
 | `MATRIXAPI_SECRET_KEY` | dev-заглушка | подпись сессий (обязательно сменить) |
 | `MATRIXAPI_BASE_URL` | `http://localhost:33217` | внешний адрес (проверка Origin на `/ws`) |

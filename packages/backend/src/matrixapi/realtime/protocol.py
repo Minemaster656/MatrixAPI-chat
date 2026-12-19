@@ -30,7 +30,6 @@ from matrixapi.services.chat import (
     normalize_comment,
     normalize_outgoing,
 )
-from matrixapi.services.world import exits_for
 
 logger = logging.getLogger(__name__)
 
@@ -39,59 +38,58 @@ CLOSE_NO_LOCATION = 4400
 
 async def serve_connection(websocket: WebSocket, account: Account) -> None:
     """Принимает соединение, шлёт hello и крутит receive-цикл до отключения."""
-    location = account.current_location
+    app = websocket.app
+    world = app.state.world
+    location = world.get(account.current_location_slug)
     if location is None:
         await websocket.close(code=CLOSE_NO_LOCATION, reason="Нет локации")
         return
 
     await websocket.accept()
 
-    app = websocket.app
     hub = app.state.hub
     turns = app.state.turns
     connection = Connection(
-        websocket=websocket, account=account, location_id=location.id
+        websocket=websocket, account=account, location=location.slug
     )
-
-    async with app.state.session_factory() as session:
-        exits = [exit_public(edge) for edge in await exits_for(session, location.id)]
+    exits = [exit_public(world, edge) for edge in world.exits(location.slug)]
 
     await hub.connect(connection)
-    turns.join(location.id, account)
+    turns.join(location.slug, account)
     try:
-        snapshot = turns.snapshot(location.id)
+        snapshot = turns.snapshot(location.slug)
         await hub.send(
             connection,
             hello_event(
                 account,
                 location,
-                hub.occupants(location.id),
+                hub.occupants(location.slug),
                 exits,
                 turn=turn_public(snapshot) if snapshot is not None else None,
             ),
         )
         await hub.broadcast(
-            location.id,
-            presence_event(location.id, hub.occupants(location.id)),
+            location.slug,
+            presence_event(location.slug, hub.occupants(location.slug)),
         )
-        await announce_turn(hub, turns, location.id)
+        await announce_turn(hub, turns, location.slug)
         await _receive_loop(connection)
     except WebSocketDisconnect:
         pass
     finally:
         await hub.disconnect(connection)
-        location_id = connection.location_id
+        location_slug = connection.location
         still_here = any(
-            occupant.id == account.id for occupant in hub.occupants(location_id)
+            occupant.id == account.id for occupant in hub.occupants(location_slug)
         )
         if not still_here:
-            turns.leave(location_id, account.id)
+            turns.leave(location_slug, account.id)
         await hub.broadcast(
-            location_id,
-            presence_event(location_id, hub.occupants(location_id)),
+            location_slug,
+            presence_event(location_slug, hub.occupants(location_slug)),
         )
         if not still_here:
-            await announce_turn(hub, turns, location_id)
+            await announce_turn(hub, turns, location_slug)
 
 
 async def _receive_loop(connection: Connection) -> None:
@@ -146,6 +144,7 @@ async def _handle_message(
     settings = app.state.settings
     hub = app.state.hub
     turns = app.state.turns
+    location = connection.location
 
     text = data.get("text")
     if not isinstance(text, str):
@@ -177,9 +176,9 @@ async def _handle_message(
             kind = force_kind
 
     if kind in ("say", "emote"):
-        await turns.refresh(connection.location_id)
-        if not turns.allowed(connection.location_id, connection.account.id):
-            snapshot = turns.snapshot(connection.location_id)
+        await turns.refresh(location)
+        if not turns.allowed(location, connection.account.id):
+            snapshot = turns.snapshot(location)
             current_name = (
                 snapshot.current.display_name
                 if snapshot is not None and snapshot.current is not None
@@ -197,19 +196,19 @@ async def _handle_message(
     async with app.state.session_factory() as session:
         message = await create_message(
             session,
-            location_id=connection.location_id,
+            location=location,
             author=connection.account,
             kind=kind,
             text=clean,
         )
     if kind in ("say", "emote"):
-        turns.consume(connection.location_id, connection.account.id)
+        turns.consume(location, connection.account.id)
     await hub.broadcast(
-        connection.location_id,
+        location,
         {"type": "message", "message": message_public(message)},
     )
     if kind in ("say", "emote"):
-        await announce_turn(hub, turns, connection.location_id)
+        await announce_turn(hub, turns, location)
 
 
 async def _handle_command(connection: Connection, text: str) -> None:
@@ -217,7 +216,12 @@ async def _handle_command(connection: Connection, text: str) -> None:
     hub = app.state.hub
     async with app.state.session_factory() as session:
         resolution = await SLASH_RESOLVER.resolve(
-            text, IntentContext(session=session, account=connection.account)
+            text,
+            IntentContext(
+                session=session,
+                account=connection.account,
+                world=app.state.world,
+            ),
         )
     if isinstance(resolution, Reply):
         await hub.send(connection, notice_event(resolution.text))

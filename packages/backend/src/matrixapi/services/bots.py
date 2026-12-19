@@ -10,12 +10,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from matrixapi.db.models import Account
 from matrixapi.services.auth import (
     AccountError,
-    get_spawn_location_id,
     normalize_handle,
     validate_accent_color,
     validate_display_name,
     validate_handle,
 )
+from matrixapi.services.world import World
 
 TOKEN_PREFIX = "mtx_"
 TOKEN_BYTES = 32
@@ -37,6 +37,7 @@ async def create_bot(
     handle: str,
     display_name: str,
     accent_color: str = "#533483",
+    world: World,
     spawn_location: str = "square",
 ) -> tuple[Account, str]:
     """Создаёт бота от имени человека. Возвращает (аккаунт бота, токен)."""
@@ -47,6 +48,8 @@ async def create_bot(
     validate_handle(handle)
     display_name = validate_display_name(display_name)
     accent_color = validate_accent_color(accent_color)
+    if world.get(spawn_location) is None:
+        raise AccountError("Стартовая локация не найдена")
 
     exists = await session.scalar(select(Account.id).where(Account.handle == handle))
     if exists is not None:
@@ -62,7 +65,7 @@ async def create_bot(
         password_hash=None,
         developer_id=developer.id,
         token_hash=hash_token(token),
-        current_location_id=await get_spawn_location_id(session, spawn_location),
+        current_location_slug=spawn_location,
     )
     session.add(bot)
     try:

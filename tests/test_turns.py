@@ -43,8 +43,7 @@ def db_rows(settings, sql: str, params=()) -> list[tuple]:
 def move_to(settings, handle: str, slug: str) -> None:
     db_exec(
         settings,
-        "UPDATE accounts SET current_location_id ="
-        " (SELECT id FROM locations WHERE slug = ?) WHERE handle = ?",
+        "UPDATE accounts SET current_location_slug = ? WHERE handle = ?",
         (slug, handle),
     )
 
@@ -55,17 +54,17 @@ def move_to(settings, handle: str, slug: str) -> None:
 async def test_join_appends_and_ignores_duplicates():
     turns = TurnManager(timeout=60)
     try:
-        assert turns.join(1, acc(1)) is True
-        assert turns.join(1, acc(2)) is True
-        assert turns.join(1, acc(1)) is False
-        assert all(turns.join(1, acc(i)) for i in (3, 4))
-        snap = turns.snapshot(1)
+        assert turns.join("square", acc(1)) is True
+        assert turns.join("square", acc(2)) is True
+        assert turns.join("square", acc(1)) is False
+        assert all(turns.join("square", acc(i)) for i in (3, 4))
+        snap = turns.snapshot("square")
         assert ids(snap) == [1, 2, 3, 4]
         assert snap.current.id == 1
         assert snap.free is False
         assert snap.remaining is not None and 0 < snap.remaining <= 60
-        assert turns.allowed(1, 1) is True
-        assert turns.allowed(1, 2) is False
+        assert turns.allowed("square", 1) is True
+        assert turns.allowed("square", 2) is False
     finally:
         await turns.close()
 
@@ -73,14 +72,14 @@ async def test_join_appends_and_ignores_duplicates():
 async def test_consume_advances_and_wraps():
     turns = TurnManager(timeout=60)
     try:
-        turns.join(1, acc(1))
-        turns.join(1, acc(2))
-        assert turns.consume(1, 2) is False  # не его ход
-        assert turns.consume(1, 1) is True
-        assert turns.snapshot(1).current.id == 2
-        assert turns.consume(1, 2) is True
-        assert turns.snapshot(1).current.id == 1
-        assert turns.consume(1, 999) is False
+        turns.join("square", acc(1))
+        turns.join("square", acc(2))
+        assert turns.consume("square", 2) is False  # не его ход
+        assert turns.consume("square", 1) is True
+        assert turns.snapshot("square").current.id == 2
+        assert turns.consume("square", 2) is True
+        assert turns.snapshot("square").current.id == 1
+        assert turns.consume("square", 999) is False
     finally:
         await turns.close()
 
@@ -88,10 +87,10 @@ async def test_consume_advances_and_wraps():
 async def test_single_participant_keeps_turn():
     turns = TurnManager(timeout=60)
     try:
-        turns.join(1, acc(1))
-        first_deadline = turns.snapshot(1).deadline
-        assert turns.consume(1, 1) is True
-        snap = turns.snapshot(1)
+        turns.join("square", acc(1))
+        first_deadline = turns.snapshot("square").deadline
+        assert turns.consume("square", 1) is True
+        snap = turns.snapshot("square")
         assert snap.current.id == 1
         assert snap.free is False
         assert snap.deadline >= first_deadline
@@ -102,27 +101,27 @@ async def test_single_participant_keeps_turn():
 async def test_skip_full_circle_opens_free_turn():
     turns = TurnManager(timeout=60)
     try:
-        turns.join(1, acc(1))
-        turns.join(1, acc(2))
-        assert turns.skip_current(1) is True
-        assert turns.snapshot(1).current.id == 2
-        assert turns.skip_current(1) is True
-        snap = turns.snapshot(1)
+        turns.join("square", acc(1))
+        turns.join("square", acc(2))
+        assert turns.skip_current("square") is True
+        assert turns.snapshot("square").current.id == 2
+        assert turns.skip_current("square") is True
+        snap = turns.snapshot("square")
         assert snap.free is True
         assert snap.current is None
         assert snap.deadline is None
         assert snap.remaining is None
-        assert turns.allowed(1, 1) is True
-        assert turns.allowed(1, 2) is True
-        assert turns.allowed(1, 999) is True
+        assert turns.allowed("square", 1) is True
+        assert turns.allowed("square", 2) is True
+        assert turns.allowed("square", 999) is True
         # Первая реплика из свободного хода запускает очередь со следующего.
-        assert turns.consume(1, 2) is True
-        snap = turns.snapshot(1)
+        assert turns.consume("square", 2) is True
+        snap = turns.snapshot("square")
         assert snap.free is False
         assert snap.current.id == 1
         assert snap.deadline is not None
-        assert turns.skip_current(1) is True
-        assert turns.snapshot(1).current.id == 2
+        assert turns.skip_current("square") is True
+        assert turns.snapshot("square").current.id == 2
     finally:
         await turns.close()
 
@@ -131,20 +130,20 @@ async def test_leave_current_and_noncurrent():
     turns = TurnManager(timeout=60)
     try:
         for i in (1, 2, 3):
-            turns.join(1, acc(i))
+            turns.join("square", acc(i))
         # Ушёл не текущий — текущий тот же, индекс сдвигается.
-        assert turns.leave(1, 1) is True
-        snap = turns.snapshot(1)
+        assert turns.leave("square", 1) is True
+        snap = turns.snapshot("square")
         assert ids(snap) == [2, 3]
         assert snap.current.id == 2
         # Ушёл текущий — ход переходит следующему.
-        assert turns.leave(1, 2) is True
-        snap = turns.snapshot(1)
+        assert turns.leave("square", 2) is True
+        snap = turns.snapshot("square")
         assert ids(snap) == [3]
         assert snap.current.id == 3
-        assert turns.leave(1, 3) is True
-        assert turns.snapshot(1) is None
-        assert turns.leave(1, 3) is False
+        assert turns.leave("square", 3) is True
+        assert turns.snapshot("square") is None
+        assert turns.leave("square", 3) is False
     finally:
         await turns.close()
 
@@ -152,12 +151,12 @@ async def test_leave_current_and_noncurrent():
 async def test_leave_current_last_wraps_to_first():
     turns = TurnManager(timeout=60)
     try:
-        turns.join(1, acc(1))
-        turns.join(1, acc(2))
-        assert turns.consume(1, 1) is True  # текущий 2 (последний в списке)
-        assert turns.snapshot(1).current.id == 2
-        assert turns.leave(1, 2) is True
-        snap = turns.snapshot(1)
+        turns.join("square", acc(1))
+        turns.join("square", acc(2))
+        assert turns.consume("square", 1) is True  # текущий 2 (последний в списке)
+        assert turns.snapshot("square").current.id == 2
+        assert turns.leave("square", 2) is True
+        snap = turns.snapshot("square")
         assert ids(snap) == [1]
         assert snap.current.id == 1
         assert snap.free is False
@@ -169,26 +168,26 @@ async def test_timeout_skips_and_after_full_circle_frees():
     turns = TurnManager(timeout=0.03)
     expired: list[int] = []
 
-    async def on_expire(location_id: int) -> None:
-        expired.append(location_id)
+    async def on_expire(location: str) -> None:
+        expired.append(location)
 
     turns.on_expire = on_expire
     try:
-        turns.join(1, acc(1))
-        turns.join(1, acc(2))
+        turns.join("square", acc(1))
+        turns.join("square", acc(2))
         for _ in range(150):
-            snap = turns.snapshot(1)
+            snap = turns.snapshot("square")
             if snap is not None and snap.free:
                 break
             await asyncio.sleep(0.01)
-        snap = turns.snapshot(1)
+        snap = turns.snapshot("square")
         assert snap is not None and snap.free is True
         assert snap.current is None
         assert len(expired) >= 2
-        assert all(location_id == 1 for location_id in expired)
+        assert all(location == "square" for location in expired)
         # После свободного хода очередь снова работает.
-        assert turns.consume(1, 1) is True
-        assert turns.snapshot(1).free is False
+        assert turns.consume("square", 1) is True
+        assert turns.snapshot("square").free is False
     finally:
         await turns.close()
 
@@ -196,14 +195,14 @@ async def test_timeout_skips_and_after_full_circle_frees():
 async def test_refresh_expires_overdue_turn():
     turns = TurnManager(timeout=60)
     try:
-        turns.join(1, acc(1))
-        turns.join(1, acc(2))
+        turns.join("square", acc(1))
+        turns.join("square", acc(2))
         # Имитируем просроченный дедлайн и ещё не сработавший таймер.
-        turns._states[1].deadline = time.monotonic() - 1
-        turns._cancel_timer(1)
-        assert await turns.refresh(1) is True
-        assert turns.snapshot(1).current.id == 2
-        assert await turns.refresh(1) is False
+        turns._states["square"].deadline = time.monotonic() - 1
+        turns._cancel_timer("square")
+        assert await turns.refresh("square") is True
+        assert turns.snapshot("square").current.id == 2
+        assert await turns.refresh("square") is False
     finally:
         await turns.close()
 
@@ -216,7 +215,7 @@ def test_hello_turn_and_out_of_turn_errors(register, client, migrated):
     with client.websocket_connect("/ws") as alice:
         hello = expect(alice, "hello")
         turn = hello["turn"]
-        assert turn["location_id"] == hello["location"]["id"]
+        assert turn["location"] == hello["location"]["slug"]
         assert [o["handle"] for o in turn["order"]] == ["alice"]
         assert turn["current"]["handle"] == "alice"
         assert turn["free"] is False

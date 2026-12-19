@@ -9,6 +9,7 @@ from matrixapi.db.models import Account
 from matrixapi.realtime.connection import Connection
 from matrixapi.realtime.hub import Hub
 from matrixapi.realtime.turns import TurnManager
+from matrixapi.services.world import World
 
 
 @dataclass
@@ -17,6 +18,7 @@ class ActionContext:
     session: AsyncSession
     hub: Hub
     turns: TurnManager
+    world: World
     connection: Connection | None = None
 
 

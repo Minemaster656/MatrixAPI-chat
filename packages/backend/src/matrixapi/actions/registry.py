@@ -33,6 +33,7 @@ async def run_action(connection: Connection, action_name: str, payload: dict) ->
             session=session,
             hub=hub,
             turns=app.state.turns,
+            world=app.state.world,
             connection=connection,
         )
         result = await action.execute(ctx, payload)

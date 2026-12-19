@@ -46,7 +46,6 @@ Me = Account
 
 @dataclass(frozen=True)
 class Location:
-    id: int
     slug: str
     name: str
     icon: str | None = None
@@ -58,7 +57,6 @@ class Location:
     @classmethod
     def from_public(cls, data: dict[str, Any]) -> Location:
         return cls(
-            id=int(data.get("id", 0)),
             slug=str(data.get("slug", "")),
             name=str(data.get("name", "")),
             icon=data.get("icon"),
@@ -99,7 +97,7 @@ class Room:
 class Turn:
     """Состояние очерёдности ходов в локации."""
 
-    location_id: int
+    location: str
     order: tuple[Account, ...] = ()
     current: Account | None = None
     free: bool = False
@@ -111,7 +109,7 @@ class Turn:
 @dataclass(frozen=True)
 class Message:
     id: int
-    location_id: int
+    location: str
     kind: str
     text: str
     created_at: datetime | None = None
@@ -142,7 +140,7 @@ class Message:
 
 @dataclass(frozen=True)
 class Presence:
-    location_id: int
+    location: str
     occupants: tuple[Account, ...] = ()
 
 

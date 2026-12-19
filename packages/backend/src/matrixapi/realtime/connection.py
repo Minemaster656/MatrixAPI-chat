@@ -11,4 +11,4 @@ class Connection:
 
     websocket: WebSocket
     account: Account
-    location_id: int
+    location: str

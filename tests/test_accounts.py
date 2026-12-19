@@ -41,17 +41,22 @@ def test_register_creates_human_in_spawn_location(register, migrated):
 
     rows = db_rows(
         migrated,
-        "SELECT kind, handle, display_name, password_hash, current_location_id, token_hash, developer_id"
+        "SELECT kind, handle, display_name, password_hash, current_location_slug, token_hash, developer_id"
         " FROM accounts WHERE handle = 'gleb'",
     )
     assert len(rows) == 1
-    kind, handle, display_name, password_hash, location_id, token_hash, developer_id = (
-        rows[0]
-    )
+    (
+        kind,
+        handle,
+        display_name,
+        password_hash,
+        location_slug,
+        token_hash,
+        developer_id,
+    ) = rows[0]
     assert (kind, handle, display_name) == ("human", "gleb", "Глеб")
     assert password_hash.startswith("$argon2")
-    spawn_id = db_rows(migrated, "SELECT id FROM locations WHERE slug = 'square'")[0][0]
-    assert location_id == spawn_id
+    assert location_slug == "square"
     assert token_hash is None and developer_id is None
 
 

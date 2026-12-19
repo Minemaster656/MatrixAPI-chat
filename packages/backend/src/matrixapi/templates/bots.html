@@ -69,6 +69,7 @@
       {% if bots %}
         <ul class="bot-list">
           {% for bot in bots %}
+            {% set bot_location = locations.get(bot.current_location_slug) %}
             <li class="bot-row">
               <a class="bot-main" href="/profile/{{ bot.handle }}">
                 {% with account=bot, size="md" %}{% include "_avatar.html" %}{% endwith %}
@@ -76,8 +77,8 @@
                   <strong>{{ bot.display_name }}</strong>
                   <span class="muted">
                     @{{ bot.handle }}
-                    {% if bot.current_location %}
-                      · {{ bot.current_location.icon or "" }} {{ bot.current_location.name }}
+                    {% if bot_location %}
+                      · {{ bot_location.icon or "" }} {{ bot_location.name }}
                     {% else %}
                       · вне локаций
                     {% endif %}

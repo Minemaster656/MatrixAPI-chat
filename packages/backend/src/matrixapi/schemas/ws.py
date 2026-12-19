@@ -3,8 +3,9 @@
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from matrixapi.db.models import Account, Location, LocationEdge, Message
+from matrixapi.db.models import Account, Message
 from matrixapi.realtime.turns import TurnSnapshot
+from matrixapi.services.world import Exit, Location, World
 
 
 def iso_utc(value: datetime) -> str:
@@ -26,7 +27,6 @@ def account_public(account: Account) -> dict[str, Any]:
 
 def location_public(location: Location) -> dict[str, Any]:
     return {
-        "id": location.id,
         "slug": location.slug,
         "name": location.name,
         "icon": location.icon,
@@ -40,7 +40,7 @@ def location_public(location: Location) -> dict[str, Any]:
 def message_public(message: Message) -> dict[str, Any]:
     return {
         "id": message.id,
-        "location_id": message.location_id,
+        "location": message.location_slug,
         "kind": message.kind,
         "text": message.text,
         "created_at": iso_utc(message.created_at),
@@ -50,12 +50,12 @@ def message_public(message: Message) -> dict[str, Any]:
     }
 
 
-def exit_public(edge: LocationEdge) -> dict[str, Any]:
-    target = edge.to_location
+def exit_public(world: World, edge: Exit) -> dict[str, Any]:
+    target = world.get(edge.to)
     return {
-        "slug": target.slug,
-        "name": target.name,
-        "icon": target.icon,
+        "slug": edge.to,
+        "name": target.name if target is not None else edge.to,
+        "icon": target.icon if target is not None else None,
         "label": edge.label,
     }
 
@@ -79,10 +79,10 @@ def hello_event(
     return payload
 
 
-def presence_event(location_id: int, occupants: list[Account]) -> dict[str, Any]:
+def presence_event(location: str, occupants: list[Account]) -> dict[str, Any]:
     return {
         "type": "presence",
-        "location_id": location_id,
+        "location": location,
         "occupants": [account_public(item) for item in occupants],
     }
 
@@ -111,7 +111,7 @@ def turn_public(snapshot: TurnSnapshot) -> dict[str, Any]:
             datetime.now(timezone.utc) + timedelta(seconds=snapshot.remaining)
         )
     return {
-        "location_id": snapshot.location_id,
+        "location": snapshot.location,
         "order": [account_public(item) for item in snapshot.order],
         "current": account_public(snapshot.current)
         if snapshot.current is not None

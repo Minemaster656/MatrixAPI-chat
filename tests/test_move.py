@@ -22,8 +22,7 @@ def db_exec(migrated, query: str, params: tuple = ()) -> None:
 def move_to(migrated, handle: str, slug: str) -> None:
     db_exec(
         migrated,
-        "UPDATE accounts SET current_location_id = (SELECT id FROM locations WHERE slug = ?)"
-        " WHERE handle = ?",
+        "UPDATE accounts SET current_location_slug = ? WHERE handle = ?",
         (slug, handle),
     )
 
@@ -31,8 +30,7 @@ def move_to(migrated, handle: str, slug: str) -> None:
 def location_of(migrated, handle: str) -> str | None:
     rows = db_rows(
         migrated,
-        "SELECT l.slug FROM accounts a JOIN locations l ON l.id = a.current_location_id"
-        " WHERE a.handle = ?",
+        "SELECT current_location_slug FROM accounts WHERE handle = ?",
         (handle,),
     )
     return rows[0][0] if rows else None
@@ -91,7 +89,7 @@ def test_go_moves_actor_and_notifies_both_rooms(register, client, migrated):
                 assert [exit_["slug"] for exit_ in moved["exits"]] == ["square"]
 
                 new_presence = expect(alice, "presence")
-                assert new_presence["location_id"] == moved["location"]["id"]
+                assert new_presence["location"] == moved["location"]["slug"]
                 enter_for_alice = expect(alice, "message")["message"]
                 assert enter_for_alice["kind"] == "system"
                 assert enter_for_alice["text"] == "Алиса входит в локацию"
@@ -146,8 +144,7 @@ def test_go_moves_actor_and_notifies_both_rooms(register, client, migrated):
 
     rows = db_rows(
         migrated,
-        "SELECT l.slug, m.kind, m.text FROM messages m"
-        " JOIN locations l ON l.id = m.location_id ORDER BY m.id",
+        "SELECT location_slug, kind, text FROM messages ORDER BY id",
     )
     assert rows == [
         ("square", "system", "Алиса покидает локацию"),
@@ -199,14 +196,7 @@ def test_go_errors_and_case(register, client, migrated):
         ws.send_json({"type": "say", "text": "/go nowhere"})
         assert expect(ws, "error")["code"] == "no_exit"
 
-        # Локация есть, но ребра из площади туда нет
-        db_exec(
-            migrated,
-            "INSERT INTO locations (slug, name, icon, gradient_from, gradient_to,"
-            " accent_color, text_color, created_at)"
-            " VALUES ('attic', 'Чердак', '', '#111111', '#222222', '#533483',"
-            " '#ffffff', CURRENT_TIMESTAMP)",
-        )
+        # Незнакомый слаг — выхода нет
         ws.send_json({"type": "say", "text": "/go attic"})
         assert expect(ws, "error")["code"] == "no_exit"
 

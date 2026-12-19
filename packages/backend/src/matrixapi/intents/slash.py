@@ -1,7 +1,6 @@
 """Слэш-команды MVP: /help, /go <slug>."""
 
-from matrixapi.intents.base import IntentContext, Resolution, Reply, Intent
-from matrixapi.services.world import exits_for
+from matrixapi.intents.base import Intent, IntentContext, Reply, Resolution
 
 HELP_TEXT = (
     "Команды: /go <slug> — перейти в соседнюю локацию, /go — список выходов, "
@@ -23,14 +22,16 @@ class SlashResolver:
 
         if command == "go":
             if not argument:
-                if ctx.account.current_location_id is None:
+                slug = ctx.account.current_location_slug
+                if slug is None or ctx.world.get(slug) is None:
                     return Reply("Ты вне локаций.")
-                exits = await exits_for(ctx.session, ctx.account.current_location_id)
+                exits = ctx.world.exits(slug)
                 if not exits:
                     return Reply("Отсюда нет выходов.")
                 names = ", ".join(
-                    f"{edge.to_location.slug} ({edge.to_location.name})"
+                    f"{edge.to} ({target.name})"
                     for edge in exits
+                    if (target := ctx.world.get(edge.to)) is not None
                 )
                 return Reply(f"Выходы: {names}. Перейти: /go <slug>")
             if " " in argument:

@@ -377,7 +377,7 @@ class Bot:
                 author_data = payload.get("author")
                 message = Message(
                     id=int(payload.get("id", 0)),
-                    location_id=int(payload.get("location_id", 0)),
+                    location=str(payload.get("location", "")),
                     kind=str(payload.get("kind", "say")),
                     text=str(payload.get("text", "")),
                     created_at=parse_datetime(payload.get("created_at")),
@@ -390,14 +390,14 @@ class Bot:
                 if message.kind == "emote":
                     await self._dispatch("emote", message)
             elif event_type == "presence":
-                location_id = int(data.get("location_id", 0))
+                location = str(data.get("location", ""))
                 occupants = tuple(
                     Account.from_public(item) for item in data.get("occupants") or ()
                 )
-                if self.location is not None and self.location.id == location_id:
+                if self.location is not None and self.location.slug == location:
                     self.occupants = occupants
                 await self._dispatch(
-                    "presence", Presence(location_id=location_id, occupants=occupants)
+                    "presence", Presence(location=location, occupants=occupants)
                 )
             elif event_type == "moved":
                 location = Location.from_public(data.get("location") or {})
@@ -465,7 +465,7 @@ class Bot:
         )
         remaining = payload.get("remaining")
         return Turn(
-            location_id=int(payload.get("location_id", 0)),
+            location=str(payload.get("location", "")),
             order=order,
             current=current,
             free=bool(payload.get("free", False)),

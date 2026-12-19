@@ -54,32 +54,26 @@ packages/
     alembic.ini
     migrations/                     # alembic init -t async
     src/matrixapi/
-      main.py                       # app factory + lifespan
+      main.py                       # app factory + lifespan (грузит мир из JSON)
+      cli.py                        # argparse: --data-dir/--host/--port/--no-reload
       core/
-        config.py                   # pydantic-settings, .env
+        config.py                   # pydantic-settings, .env, путь к data
         security.py                 # хеши паролей, токены ботов
-        deps.py                     # current_account (HTTP), current_actor (WS)
+        deps.py                     # current_account (HTTP) и т.п.
+        templating.py               # Jinja2Templates + csrf
       db/
         engine.py                   # async engine, PRAGMA-листенер, session factory
-        models.py                   # SQLAlchemy-модели
-        seed.py                     # 2 локации для отладки
-        repo/
-          accounts.py
-          locations.py
-          messages.py
+        models.py                   # SQLAlchemy-модели (Account, Message)
       schemas/
-        account.py
-        location.py
-        message.py
-        events.py                   # WS-конверты
+        ws.py                       # WS-события и публичные схемы
       services/
         auth.py                     # регистрация, логин, сессии
-        world.py                    # граф локаций, presence
-        chat.py                     # приём сообщений, рассылка
+        world.py                    # загрузка/валидация JSON-мира, граф локаций
+        chat.py                     # приём сообщений, рассылка, normalize
         bots.py                     # аккаунты ботов, токены
         avatars.py                  # обработка и хранение картинок
       intents/
-        base.py                     # Resolver protocol
+        base.py                     # Resolver protocol, Intent, Reply
         slash.py                    # MVP: слэш-команды
         # classifier.py             # позже: текст -> интент
       actions/
@@ -87,8 +81,11 @@ packages/
         registry.py                 # ACTIONS: dict[str, Action]
         move.py                     # единственное действие MVP
       realtime/
-        hub.py                      # комнаты location_id -> set[Connection]
+        hub.py                      # комнаты slug -> set[Connection]
         connection.py               # обёртка над WebSocket + метаданные актора
+        protocol.py                 # общий WS-протокол людей и ботов
+        turns.py                    # TurnManager: очередь ходов in-memory
+        turn_events.py              # announce_turn: рассылка события turn
       api/
         pages.py                    # HTML-страницы
         auth.py                     # /login /register /logout
@@ -106,21 +103,25 @@ packages/
         vendor/                     # markdown-it, dompurify (вендорим, без CDN)
   matrixapibot/
     pyproject.toml
+    README.md
     src/matrixapibot/
       __init__.py                   # публичный API
-      client.py                     # соединение, dispatch, reconnect
-      protocol.py                   # сериализация/десериализация конвертов
-      models.py                     # Message, Me, Location, Account (dataclasses)
-      exceptions.py
+      bot.py                        # соединение, dispatch, reconnect
+      types.py                      # Message, Me, Location, Turn, Account (dataclasses)
 examples/
   echo_bot.py
 tests/
-  conftest.py test_auth.py test_chat.py test_move.py test_isolation.py test_bot.py
+  conftest.py test_smoke.py test_world.py test_accounts.py test_chat.py
+  test_move.py test_bots.py test_turns.py test_library.py
 docs/
   ARCHITECTURE.md                   # этот файл
-data/                               # gitignored
+data/                               # gitignored; можно держать где угодно (--data-dir)
   matrixapi.db
   avatars/<uuid>.webp
+  locations/
+    square.json
+    tavern.json
+    edges.json
 ```
 
 ---
@@ -139,12 +140,17 @@ data/                               # gitignored
 Конфиг через env (`.env`), минимум:
 
 ```
-MATRIXAPI_DATA_DIR=./data
+MATRIXAPI_DATA_DIR=~/.local/share/matrixapi   # дефолт; --data-dir важнее env
 MATRIXAPI_SECRET_KEY=...
 MATRIXAPI_BASE_URL=http://localhost:33217
 MATRIXAPI_SPAWN_LOCATION=square
 MATRIXAPI_TURN_TIMEOUT=300
 ```
+
+Запуск: `uv run matrixapi [--data-dir PATH] [--host 127.0.0.1] [--port 33217] [--no-reload]`.
+`--data-dir` разворачивается (`~`), резолвится в абсолютный путь и выставляется
+как `MATRIXAPI_DATA_DIR` до создания приложения. По умолчанию — `~/.local/share/matrixapi`.
+Alembic берёт путь из `MATRIXAPI_DATA_DIR`/дефолта (не из аргументов CLI).
 
 ---
 
@@ -172,7 +178,7 @@ CREATE TABLE accounts (
   avatar_path         TEXT,                          -- относительный путь
   bio                 TEXT NOT NULL DEFAULT '',
   accent_color        TEXT NOT NULL DEFAULT '#533483',
-  current_location_id INTEGER REFERENCES locations(id),
+  current_location_slug TEXT,                         -- slug локации из файлового мира
   password_hash       TEXT,                          -- только human
   developer_id        INTEGER REFERENCES accounts(id), -- только bot
   token_hash          TEXT,                          -- только bot
@@ -188,53 +194,66 @@ CREATE TABLE accounts (
 ```
 
 Одна таблица с дискриминатором `kind` — чтобы `messages.author_id` был единым,
-а люди и боты жили в одном графе и в одном потоке сообщений.
+а люди и боты жили в одном мире и в одном потоке сообщений.
 
-### locations
+### Мир: JSON-файлы (`<data_dir>/locations/`)
 
-```sql
-CREATE TABLE locations (
-  id            INTEGER PRIMARY KEY,
-  slug          TEXT NOT NULL UNIQUE,
-  name          TEXT NOT NULL,
-  icon          TEXT,                 -- эмодзи или путь к иконке
-  gradient_from TEXT NOT NULL,        -- цвет начала фона
-  gradient_to   TEXT NOT NULL,        -- цвет конца фона
-  accent_color  TEXT NOT NULL,        -- акцент интерфейса в этой локации
-  text_color    TEXT NOT NULL,
-  created_at    TEXT NOT NULL DEFAULT (datetime('now'))
-);
+Локации и рёбра графа **не хранятся в БД**. Источник правды —
+`<data_dir>/locations/`:
+
+```
+locations/
+  square.json
+  tavern.json
+  edges.json
 ```
 
-### location_edges
+`<slug>.json` — одна локация; slug = имя файла без `.json` (`^[a-z0-9_]{3,64}$`),
+внутри поле `slug` должно совпадать с именем файла:
 
-Граф **направленный**. API/UI принимает флаг `bidirectional: bool`, сервис
-при создании пишет две направленные строки — в БД лежат только направленные рёбра,
-рантайм-запросы простые.
-
-```sql
-CREATE TABLE location_edges (
-  id      INTEGER PRIMARY KEY,
-  from_id INTEGER NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
-  to_id   INTEGER NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
-  label   TEXT,                       -- «дверь», «северный выход»
-  UNIQUE (from_id, to_id)
-);
-CREATE INDEX ix_edges_from ON location_edges (from_id);
+```json
+{
+  "slug": "square",
+  "name": "Площадь",
+  "icon": "🏙",
+  "gradient_from": "#2771b6",
+  "gradient_to": "#8246a8",
+  "accent_color": "#533483",
+  "text_color": "#ffffff"
+}
 ```
+
+`edges.json` — **направленные** рёбра словарём `from slug -> [{"to": slug, "label": "..."}]`:
+
+```json
+{
+  "square": [{"to": "tavern", "label": "дверь"}],
+  "tavern": [{"to": "square", "label": "дверь"}]
+}
+```
+
+- При старте `load_world()` валидирует файлы (слаг, имя 1..64, icon ≤255,
+  цвета `#rrggbb`, существование концов рёбер, отсутствие self-edge/дублей);
+  ошибка — понятное сообщение с именем файла, приложение не стартует.
+- Если папка пуста/отсутствует, создаются дефолтные `square.json`, `tavern.json`
+  и `edges.json`. Существующие файлы никогда не перезаписываются; если есть
+  локации, но нет `edges.json`, создаётся `{}`.
+- Мир загружается в `app.state.world` (immutable dataclasses `World`/`Location`/`Exit`);
+  slug — ключ локации в протоколе, очередях и БД (`current_location_slug`,
+  `messages.location_slug`).
 
 ### messages
 
 ```sql
 CREATE TABLE messages (
   id          INTEGER PRIMARY KEY,
-  location_id INTEGER NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+  location_slug TEXT NOT NULL,              -- slug локации из файлового мира
   author_id   INTEGER REFERENCES accounts(id) ON DELETE CASCADE, -- NULL для system
   kind        TEXT NOT NULL CHECK (kind IN ('say', 'emote', 'system', 'comment')),
   text        TEXT NOT NULL,
   created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
-CREATE INDEX ix_messages_location ON messages (location_id, id);
+CREATE INDEX ix_messages_location_slug_id ON messages (location_slug, id);
 ```
 
 ### Будущее (не в MVP)
@@ -260,7 +279,10 @@ def _load_vec(dbapi_conn, record):
 
 - `alembic init -t async migrations`
 - `env.py` читает URL из `core.config`, а не из `alembic.ini`
-- первая миграция — все четыре таблицы
+- первая миграция — таблицы `accounts`, `messages`; далее `comment` в CHECK
+  `messages.kind`; миграция `location_files` переносит `locations`/`location_edges`
+  из БД в `<data_dir>/locations/*.json` (выгружает данные при наличии таблиц),
+  заменяет `current_location_id`/`location_id` на slug-колонки и удаляет таблицы локаций
 - правило: **любое** изменение схемы = новая ревизия, никаких правок руками в живой БД
 
 ---
@@ -287,17 +309,18 @@ CSRF-токен в формах. Кука автоматически прихо�
 class Hub:
     async def join(self, conn: Connection) -> None
     async def leave(self, conn: Connection) -> None
-    async def broadcast(self, location_id: int, event: dict,
+    async def broadcast(self, location: str, event: dict,
                         exclude: Connection | None = None) -> None
     async def send_to(self, account_id: int, event: dict) -> None
+    async def move(self, conn: Connection, location: str) -> None
 ```
 
-Внутри: `location_id -> set[Connection]` и `account_id -> Connection`.
+Внутри: `location (slug) -> set[Connection]` и `account_id -> Connection`.
 Интерфейс специально узкий: когда понадобится несколько воркеров, реализация
 меняется на Redis pub/sub без правок сервисов.
 
 Люди (`/ws`) и боты (`/ws/bot`) дают одинаковый `Connection` с `account_id`
-и `location_id` — дальше логика общая.
+и `location` (slug) — дальше логика общая.
 
 ### Конверты сервер → клиент
 
@@ -307,25 +330,25 @@ class Hub:
  "self": {"id": 3, "kind": "human", "handle": "gleb", "display_name": "Глеб",
           "avatar_url": "/avatars/8f3....webp", "accent_color": "#533483",
           "bio": "..."},
- "location": {"id": 1, "slug": "square", "name": "Площадь", "icon": "🏙",
+ "location": {"slug": "square", "name": "Площадь", "icon": "🏙",
               "gradient_from": "#2771b6", "gradient_to": "#8246a8",
               "accent_color": "#533483", "text_color": "#ffffff"},
  "occupants": [ /* Account-схемы */ ],
- "exits": [{"slug": "tavern", "name": "Таверна", "label": "дверь"}],
- "turn": {"location_id": 1, "order": [ /* Account-схемы */ ],
+ "exits": [{"slug": "tavern", "name": "Таверна", "icon": "🍺", "label": "дверь"}],
+ "turn": {"location": "square", "order": [ /* Account-схемы */ ],
           "current": { /* Account */ }, "free": false,
           "deadline": "2026-12-19T12:05:00Z", "remaining": 287.5}}
 
 // новый или изменённый ход — всем в локации (и адресно в hello/moved)
 {"type": "turn",
- "turn": {"location_id": 1, "order": [ /* Account-схемы */ ],
+ "turn": {"location": "square", "order": [ /* Account-схемы */ ],
           "current": { /* Account */ } | null, "free": false,
           "deadline": "2026-12-19T12:05:00Z" | null,
           "remaining": 287.5 | null}}
 
 // новое сообщение — всем в локации
 {"type": "message",
- "message": {"id": 42, "location_id": 1, "kind": "say",
+ "message": {"id": 42, "location": "square", "kind": "say",
              "text": "привет. *осматривается*",
              "created_at": "2026-12-19T12:00:00Z",
              "author": {"id": 3, "handle": "gleb", "display_name": "Глеб",
@@ -333,14 +356,14 @@ class Hub:
                         "kind": "human"}}}
 
 // список обитателей локации — всем в локации, идемпотентно (полный список)
-{"type": "presence", "location_id": 1, "occupants": [ /* Account-схемы */ ]}
+{"type": "presence", "location": "square", "occupants": [ /* Account-схемы */ ]}
 
 // актор переехал — адресно ему; остальным приходит presence в обеих локациях
 {"type": "moved",
- "location": {"id": 2, "slug": "tavern", "name": "Таверна", "...": "..."},
+ "location": {"slug": "tavern", "name": "Таверна", "icon": "🍺", "...": "..."},
  "occupants": [ /* ... */ ],
- "exits": [{"slug": "square", "name": "Площадь", "label": "дверь"}],
- "turn": {"location_id": 2, "order": [ /* ... */ ], "current": null,
+ "exits": [{"slug": "square", "name": "Площадь", "icon": "🏙", "label": "дверь"}],
+ "turn": {"location": "tavern", "order": [ /* ... */ ], "current": null,
           "free": true, "deadline": null, "remaining": null}}
 
 // эфемерный ответ только автору (справка, список выходов) — в историю не пишется
@@ -435,6 +458,7 @@ class ActionContext:
     session: AsyncSession
     hub: Hub
     turns: TurnManager
+    world: World
     connection: Connection | None = None
 
 class Action(Protocol):
@@ -445,9 +469,9 @@ ACTIONS: dict[str, Action] = {"move": MoveAction()}
 ```
 
 `MoveAction`:
-1. проверяет существование локации, что актор не уже в ней и что ребро
-   `current_location_id -> target` есть (цель регистронезависима);
-2. обновляет `current_location_id` и переносит соединение в другую комнату Hub
+1. проверяет существование локации в `World`, что актор не уже в ней и что ребро
+   `current_location_slug -> target` есть (цель регистронезависима);
+2. обновляет `current_location_slug`, переносит соединение в другую комнату Hub
    (очередь ходов: выходит из старой, встаёт в конец новой);
 3. шлёт актору `moved` (с `turn` новой локации), обеим локациям — `presence`
    (старая без актора) и `turn`;
@@ -541,7 +565,7 @@ API:
 |---|---|
 | `/` | лендинг |
 | `/login`, `/register` | вход/регистрация |
-| `/play` | чат: сообщения, панель локации, выходы, обитатели |
+| `/play` | чат: сообщения, обитатели, выходы |
 | `/profile/{handle}` | профиль (человека или бота + разработчик) |
 | `/settings` | ник, описание, аватар, акцентный цвет, пароль |
 | `/bots` | управление ботами |
@@ -551,7 +575,10 @@ API:
   локации перекрывают её (градиент фона из `gradient_from/gradient_to`,
   `accent_color`, `text_color`).
 - `chat.js`: WS с авто-reconnect, рендер markdown, отправка `say`/`emote`,
-  история через `GET /api/locations/{slug}/messages?before=<id>`.
+  панель ходов с обратным отсчётом, кликабельные выходы (`/go <slug>`),
+  `//`-комментарии, история через `GET /api/locations/{slug}/messages?before=<id>`.
+  События сверяет по slug локации (`hello.location.slug`, `moved.location.slug`,
+  `presence.location`, `message.location`).
 
 ---
 
@@ -560,24 +587,26 @@ API:
 - Приём: multipart, лимит 8 МБ, проверка по реальному содержимому (Pillow), не по расширению.
 - Обработка: центральный кроп в квадрат → ресайз до **512×512** → **WebP lossless**
   (`quality=100, method=6`). На 512px это десятки КБ, а не мегабайты.
-- Хранение: `data/avatars/<uuid>.webp`, в БД — только относительный путь.
-- Отдача: `/avatars/<uuid>.webp` (StaticFiles на `data/avatars`).
+- Хранение: `<data_dir>/avatars/<uuid>.webp`, в БД — только относительный путь.
+- Отдача: `/avatars/<uuid>.webp` (StaticFiles на `<data_dir>/avatars`).
 - Старый файл удаляется при замене.
 
 ---
 
-## 14. Сиды для отладки
+## 14. Дефолтный мир для отладки
 
-Две локации, чтобы сразу отлаживать команды и изоляцию:
+Если `<data_dir>/locations/` пуста, при старте создаются два файла-локации,
+чтобы сразу отлаживать команды и изоляцию:
 
 | slug | name | фон | акцент | текст |
 |---|---|---|---|---|
 | `square` | Площадь | `#2771b6` → `#8246a8` | `#533483` | `#ffffff` |
 | `tavern` | Таверна | `#6b3f1d` → `#2b1608` | `#c98b3a` | `#f5e6d3` |
 
-- Ребро `square ↔ tavern` (двустороннее), label «дверь».
+- `edges.json`: `square → tavern` и `tavern → square`, label «дверь».
 - `MATRIXAPI_SPAWN_LOCATION=square` — все новые аккаунты (люди и боты) спавнятся там.
-- Дальше — сами через `/go tavern`.
+- Дальше — сами через `/go tavern` или редактируя JSON-файлы (перезапуск сервера).
+- В БД локации и рёбра не пишутся; для тестов используются временные data-каталоги.
 
 ---
 
@@ -596,10 +625,10 @@ API:
 - бот подключается по токену, невалидный токен → отказ;
 - `msg.send` / `msg.move` из библиотеки доходят до сервера.
 
-Покрыто в `tests/`: `test_smoke.py`, `test_accounts.py`, `test_chat.py`,
-`test_move.py`, `test_bots.py`, `test_turns.py` (очередь ходов, `//`, таймаут,
-переходы), `test_library.py` (включая интеграцию `matrixapibot` с настоящим
-uvicorn-сервером).
+Покрыто в `tests/`: `test_smoke.py`, `test_world.py` (загрузка/валидация JSON-мира,
+CLI `--data-dir`), `test_accounts.py`, `test_chat.py`, `test_move.py`,
+`test_bots.py`, `test_turns.py` (очередь ходов, `//`, таймаут, переходы),
+`test_library.py` (включая интеграцию `matrixapibot` с настоящим uvicorn-сервером).
 
 ---
 
@@ -610,7 +639,8 @@ uvicorn-сервером).
 2. **Аккаунты** — регистрация/логин/сессия/CSRF, профиль, аватар (Pillow),
    акцентный цвет, `/settings`. ✅
 3. **Мир** — модели локаций и графа, миграции, сиды, `/play` с чатом по локациям,
-   `presence`, markdown-it + DOMPurify. ✅
+   `presence`, markdown-it + DOMPurify; позже локации и рёбра вынесены в
+   `<data_dir>/locations/*.json` + `edges.json`, протокол переведён на slug. ✅
 4. **Интенты и действия** — `SlashResolver`, реестр, `MoveAction`, `moved`/`presence`,
    история с пагинацией, тесты изоляции и команд. ✅
 5. **Боты** — аккаунты, токены, `/ws/bot`, страница `/bots`. ✅
@@ -634,6 +664,7 @@ uvicorn-сервером).
 | Очередь ходов | in-memory на локацию (`TurnManager`), таймаут 300с; полный круг пропусков → свободный ход; `//` и `comment` — нон-РП вне очереди |
 | Аватары | файл в `data/avatars/<uuid>.webp`, 512×512, WebP lossless, лимит 8 МБ |
 | Регистрация | открытая |
-| Связи локаций | направленный граф в БД, `bidirectional` — удобство ввода |
+| Связи локаций | направленный граф; локации и рёбра — JSON-файлы в `<data_dir>/locations/`, не в БД; slug — ключ протокола |
+| Data-каталог | по умолчанию `~/.local/share/matrixapi`, флаг `--data-dir` / `MATRIXAPI_DATA_DIR`, в проекте ничего не хранится |
 | Маркдаун | `markdown-it` + `DOMPurify`, вендоренные, без самописа |
 | sqlite-vec | не в MVP; закладываем `embeddings` + ручную миграцию `vec0` |

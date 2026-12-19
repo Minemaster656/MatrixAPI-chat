@@ -12,7 +12,8 @@ from matrixapi.core.security import (
     hash_password,
     verify_password,
 )
-from matrixapi.db.models import Account, Location
+from matrixapi.db.models import Account
+from matrixapi.services.world import World
 
 HANDLE_RE = re.compile(r"^[a-z0-9_]{3,32}$")
 HEX_COLOR_RE = re.compile(r"^#[0-9a-f]{6}$")
@@ -63,10 +64,6 @@ def validate_password(password: str) -> None:
         raise AccountError(f"Пароль: максимум {PASSWORD_MAX_LENGTH} символов")
 
 
-async def get_spawn_location_id(session: AsyncSession, slug: str) -> int | None:
-    return await session.scalar(select(Location.id).where(Location.slug == slug))
-
-
 async def register_human(
     session: AsyncSession,
     *,
@@ -74,6 +71,7 @@ async def register_human(
     display_name: str,
     password: str,
     password_repeat: str,
+    world: World,
     spawn_location: str = "square",
     accent_color: str = "#533483",
 ) -> Account:
@@ -84,6 +82,8 @@ async def register_human(
     if password != password_repeat:
         raise AccountError("Пароли не совпадают")
     accent_color = validate_accent_color(accent_color)
+    if world.get(spawn_location) is None:
+        raise AccountError("Стартовая локация не найдена")
 
     exists = await session.scalar(select(Account.id).where(Account.handle == handle))
     if exists is not None:
@@ -96,7 +96,7 @@ async def register_human(
         bio="",
         accent_color=accent_color,
         password_hash=hash_password(password),
-        current_location_id=await get_spawn_location_id(session, spawn_location),
+        current_location_slug=spawn_location,
     )
     session.add(account)
     try:

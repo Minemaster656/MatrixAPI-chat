@@ -41,6 +41,7 @@ async def _render_bots(
         "bots.html",
         {
             "bots": bots,
+            "locations": request.app.state.world.locations,
             "error": error,
             "new_token": new_token,
             "token_bot": token_bot,
@@ -73,6 +74,7 @@ async def bots_create(
             handle=handle,
             display_name=display_name,
             accent_color=accent_color,
+            world=request.app.state.world,
             spawn_location=settings.spawn_location,
         )
     except AccountError as exc:

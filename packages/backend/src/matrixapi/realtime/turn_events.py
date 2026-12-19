@@ -5,8 +5,8 @@ from matrixapi.realtime.turns import TurnManager
 from matrixapi.schemas.ws import turn_event
 
 
-async def announce_turn(hub: Hub, turns: TurnManager, location_id: int) -> None:
-    snapshot = turns.snapshot(location_id)
+async def announce_turn(hub: Hub, turns: TurnManager, location: str) -> None:
+    snapshot = turns.snapshot(location)
     if snapshot is None:
         return
-    await hub.broadcast(location_id, turn_event(snapshot))
+    await hub.broadcast(location, turn_event(snapshot))

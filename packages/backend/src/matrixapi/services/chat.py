@@ -60,13 +60,13 @@ def normalize_outgoing(text: str, max_length: int) -> tuple[str, str]:
 async def create_message(
     session: AsyncSession,
     *,
-    location_id: int,
+    location: str,
     author: Account | None,
     kind: str,
     text: str,
 ) -> Message:
     message = Message(
-        location_id=location_id,
+        location_slug=location,
         author_id=author.id if author is not None else None,
         kind=kind,
         text=text,
@@ -77,23 +77,21 @@ async def create_message(
     return message
 
 
-async def system_message(
-    session: AsyncSession, *, location_id: int, text: str
-) -> Message:
+async def system_message(session: AsyncSession, *, location: str, text: str) -> Message:
     return await create_message(
-        session, location_id=location_id, author=None, kind="system", text=text
+        session, location=location, author=None, kind="system", text=text
     )
 
 
 async def recent_messages(
     session: AsyncSession,
     *,
-    location_id: int,
+    location: str,
     limit: int = 50,
     before: int | None = None,
 ) -> tuple[list[Message], bool]:
     """Последние сообщения локации в хронологическом порядке + флаг «есть ещё»."""
-    query = select(Message).where(Message.location_id == location_id)
+    query = select(Message).where(Message.location_slug == location)
     if before is not None:
         query = query.where(Message.id < before)
     query = query.order_by(Message.id.desc()).limit(limit + 1)

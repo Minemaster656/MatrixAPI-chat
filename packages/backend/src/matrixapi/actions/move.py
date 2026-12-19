@@ -13,12 +13,6 @@ from matrixapi.schemas.ws import (
     turn_public,
 )
 from matrixapi.services.chat import system_message
-from matrixapi.services.world import (
-    edge_exists,
-    exits_for,
-    get_location,
-    get_location_by_slug,
-)
 
 
 class MoveAction:
@@ -38,81 +32,80 @@ class MoveAction:
             return ActionResult(
                 ok=False, code="no_account", message="Аккаунт не найден"
             )
-        if actor.current_location_id is None:
+        old_slug = actor.current_location_slug
+        world = ctx.world
+        if old_slug is None or world.get(old_slug) is None:
             return ActionResult(ok=False, code="no_location", message="Ты вне локаций")
 
-        target = await get_location_by_slug(ctx.session, target_slug)
-        if target is not None and target.id == actor.current_location_id:
+        target = world.get(target_slug)
+        if target is not None and target.slug == old_slug:
             return ActionResult(ok=False, code="already_there", message="Ты уже здесь")
-        if target is None or not await edge_exists(
-            ctx.session, actor.current_location_id, target.id
-        ):
+        if target is None or not world.edge_exists(old_slug, target.slug):
             return ActionResult(
                 ok=False,
                 code="no_exit",
                 message=f"Нет выхода в «{target_slug}»",
             )
 
-        old_location = await get_location(ctx.session, actor.current_location_id)
-        old_location_id = actor.current_location_id
-        actor.current_location_id = target.id
+        old_location = world.get(old_slug)
+        actor.current_location_slug = target.slug
         await ctx.session.commit()
 
         # Синхронизируем объект соединения (он загружен в другой сессии).
-        ctx.account.current_location_id = target.id
+        ctx.account.current_location_slug = target.slug
         connection = ctx.connection
         hub = ctx.hub
         turns = ctx.turns
         if connection is not None:
-            await hub.move(connection, target.id)
-            turns.leave(old_location_id, actor.id)
-            turns.join(target.id, actor)
+            await hub.move(connection, target.slug)
+            turns.leave(old_slug, actor.id)
+            turns.join(target.slug, actor)
 
-        new_turn = turns.snapshot(target.id)
+        new_turn = turns.snapshot(target.slug)
         turn_payload = turn_public(new_turn) if new_turn is not None else None
 
         if old_location is not None:
             leave_msg = await system_message(
                 ctx.session,
-                location_id=old_location.id,
+                location=old_slug,
                 text=f"{actor.display_name} покидает локацию",
             )
         enter_msg = await system_message(
             ctx.session,
-            location_id=target.id,
+            location=target.slug,
             text=f"{actor.display_name} входит в локацию",
         )
 
-        exits = [exit_public(edge) for edge in await exits_for(ctx.session, target.id)]
+        exits = [exit_public(world, edge) for edge in world.exits(target.slug)]
 
         if connection is not None:
             await hub.send(
                 connection,
                 moved_event(
                     target,
-                    hub.occupants(target.id),
+                    hub.occupants(target.slug),
                     exits,
                     turn=turn_payload,
                 ),
             )
         if old_location is not None:
             await hub.broadcast(
-                old_location.id,
-                presence_event(old_location.id, hub.occupants(old_location.id)),
+                old_slug,
+                presence_event(old_slug, hub.occupants(old_slug)),
             )
-            await announce_turn(hub, turns, old_location.id)
+            await announce_turn(hub, turns, old_slug)
             leave_event = {
                 "type": "message",
                 "message": message_public(leave_msg),
             }
-            await hub.broadcast(old_location.id, leave_event)
+            await hub.broadcast(old_slug, leave_event)
 
         await hub.broadcast(
-            target.id, presence_event(target.id, hub.occupants(target.id))
+            target.slug, presence_event(target.slug, hub.occupants(target.slug))
         )
-        await announce_turn(hub, turns, target.id)
+        await announce_turn(hub, turns, target.slug)
         await hub.broadcast(
-            target.id,
+            target.slug,
             {"type": "message", "message": message_public(enter_msg)},
         )
 

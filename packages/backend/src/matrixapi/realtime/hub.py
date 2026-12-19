@@ -12,36 +12,36 @@ from matrixapi.realtime.connection import Connection
 
 class Hub:
     def __init__(self) -> None:
-        self._rooms: dict[int, set[Connection]] = defaultdict(set)
-        self._by_account: dict[int, set[Connection]] = defaultdict(set)
+        self._rooms: dict[str, set[Connection]] = defaultdict(set)
+        self._by_account: dict[str, set[Connection]] = defaultdict(set)
 
     async def connect(self, connection: Connection) -> None:
-        self._rooms[connection.location_id].add(connection)
+        self._rooms[connection.location].add(connection)
         self._by_account[connection.account.id].add(connection)
 
     async def disconnect(self, connection: Connection) -> None:
-        room = self._rooms.get(connection.location_id)
+        room = self._rooms.get(connection.location)
         if room is not None:
             room.discard(connection)
             if not room:
-                del self._rooms[connection.location_id]
+                del self._rooms[connection.location]
         owned = self._by_account.get(connection.account.id)
         if owned is not None:
             owned.discard(connection)
             if not owned:
                 del self._by_account[connection.account.id]
 
-    async def move(self, connection: Connection, location_id: int) -> None:
+    async def move(self, connection: Connection, location: str) -> None:
         """Переносит соединение в другую комнату (без рассылки событий)."""
-        if connection.location_id == location_id:
+        if connection.location == location:
             return
-        old_room = self._rooms.get(connection.location_id)
+        old_room = self._rooms.get(connection.location)
         if old_room is not None:
             old_room.discard(connection)
             if not old_room:
-                del self._rooms[connection.location_id]
-        connection.location_id = location_id
-        self._rooms[location_id].add(connection)
+                del self._rooms[connection.location]
+        connection.location = location
+        self._rooms[location].add(connection)
 
     async def close_account(
         self, account_id: int, *, code: int = 4401, reason: str = ""
@@ -53,10 +53,10 @@ class Hub:
             except Exception:
                 pass
 
-    def occupants(self, location_id: int) -> list[Account]:
+    def occupants(self, location: str) -> list[Account]:
         """Уникальные аккаунты, которые сейчас онлайн в локации."""
         unique: dict[int, Account] = {}
-        for connection in self._rooms.get(location_id, ()):
+        for connection in self._rooms.get(location, ()):
             unique.setdefault(connection.account.id, connection.account)
         return list(unique.values())
 
@@ -70,12 +70,12 @@ class Hub:
 
     async def broadcast(
         self,
-        location_id: int,
+        location: str,
         event: dict,
         *,
         exclude: Connection | None = None,
     ) -> None:
-        for connection in list(self._rooms.get(location_id, ())):
+        for connection in list(self._rooms.get(location, ())):
             if connection is exclude:
                 continue
             await self.send(connection, event)
