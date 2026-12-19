@@ -14,12 +14,15 @@
     locName: document.getElementById("loc-name"),
     locIcon: document.getElementById("loc-icon"),
     loadMore: document.getElementById("load-more"),
+    skip: document.getElementById("skip-turn"),
   };
 
   if (!els.messages) return;
 
   /** @type {Map<number, object>} */
   const messageById = new Map();
+  /** Ключи (id первого сообщения) раскрытых групп системных сообщений. */
+  const expandedSystemGroups = new Set();
   let currentLocation = null;
   let self = null;
   let hasMore = false;
@@ -95,6 +98,55 @@
     link.href = `/profile/${encodeURIComponent(account.handle)}`;
     link.className = className || "";
     return link;
+  }
+
+  function isSystemMessage(message) {
+    return message.kind === "system" || !message.author;
+  }
+
+  function pluralRu(value, one, few, many) {
+    const mod10 = value % 10;
+    const mod100 = value % 100;
+    if (mod10 === 1 && mod100 !== 11) return one;
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
+    return many;
+  }
+
+  // --- мобильная клавиатура ---
+
+  const visualViewport = window.visualViewport || null;
+
+  function syncViewport() {
+    const height = visualViewport ? visualViewport.height : window.innerHeight;
+    const inset = visualViewport
+      ? Math.max(
+          0,
+          window.innerHeight - visualViewport.height - visualViewport.offsetTop,
+        )
+      : 0;
+    const root = document.documentElement;
+    root.style.setProperty("--vvh", `${Math.round(height)}px`);
+    root.style.setProperty("--keyboard-inset", `${Math.round(inset)}px`);
+  }
+
+  function ensureInputVisible() {
+    if (document.activeElement !== els.input) return;
+    const viewTop = visualViewport ? visualViewport.offsetTop : 0;
+    const viewBottom = visualViewport
+      ? visualViewport.offsetTop + visualViewport.height
+      : window.innerHeight;
+    const rect = els.form.getBoundingClientRect();
+    const margin = 8;
+    if (rect.bottom > viewBottom - margin) {
+      window.scrollBy(0, rect.bottom - viewBottom + margin);
+    } else if (rect.top < viewTop + margin) {
+      window.scrollBy(0, rect.top - viewTop - margin);
+    }
+  }
+
+  function handleViewportChange() {
+    syncViewport();
+    window.requestAnimationFrame(ensureInputVisible);
   }
 
   // --- отрисовка ---
@@ -181,15 +233,21 @@
     document.title = `${location.name} — MatrixAPI`;
   }
 
+  function renderSystemMessage(message, tagName = "li") {
+    const el = document.createElement(tagName);
+    el.dataset.id = String(message.id);
+    el.className = "msg msg-system";
+    el.textContent = message.text;
+    return el;
+  }
+
   function renderMessage(message) {
+    if (isSystemMessage(message)) {
+      return renderSystemMessage(message, "li");
+    }
+
     const li = document.createElement("li");
     li.dataset.id = String(message.id);
-
-    if (message.kind === "system" || !message.author) {
-      li.className = "msg msg-system";
-      li.textContent = message.text;
-      return li;
-    }
 
     if (message.kind === "comment") {
       li.className = "msg msg-comment";
@@ -238,11 +296,59 @@
     return li;
   }
 
+  function renderSystemGroup(messages) {
+    const key = String(messages[0].id);
+    const collapsedMessages = messages.slice(0, -1);
+    const last = messages[messages.length - 1];
+
+    const li = document.createElement("li");
+    li.className = "msg-group msg-system-group";
+    li.dataset.groupKey = key;
+
+    const details = document.createElement("details");
+    details.className = "system-group-details";
+    details.open = expandedSystemGroups.has(key);
+
+    const summary = document.createElement("summary");
+    summary.className = "system-group-summary";
+    const count = collapsedMessages.length;
+    summary.textContent = `Ещё ${count} ${pluralRu(count, "системное сообщение", "системных сообщения", "системных сообщений")}`;
+
+    const collapsed = document.createElement("div");
+    collapsed.className = "system-group-collapsed";
+    for (const message of collapsedMessages) {
+      collapsed.append(renderSystemMessage(message, "div"));
+    }
+
+    details.append(summary, collapsed);
+    details.addEventListener("toggle", () => {
+      if (details.open) expandedSystemGroups.add(key);
+      else expandedSystemGroups.delete(key);
+    });
+
+    li.append(details, renderSystemMessage(last, "div"));
+    return li;
+  }
+
   function renderAllMessages() {
     const sorted = [...messageById.values()].sort((a, b) => a.id - b.id);
     const fragment = document.createDocumentFragment();
-    for (const message of sorted) {
-      fragment.append(renderMessage(message));
+    let index = 0;
+    while (index < sorted.length) {
+      if (!isSystemMessage(sorted[index])) {
+        fragment.append(renderMessage(sorted[index]));
+        index += 1;
+        continue;
+      }
+      let end = index + 1;
+      while (end < sorted.length && isSystemMessage(sorted[end])) end += 1;
+      const group = sorted.slice(index, end);
+      if (group.length > 1) {
+        fragment.append(renderSystemGroup(group));
+      } else {
+        fragment.append(renderMessage(group[0]));
+      }
+      index = end;
     }
     els.messages.replaceChildren(fragment);
     els.messages.scrollTop = els.messages.scrollHeight;
@@ -278,23 +384,35 @@
     return `${minutes}:${String(rest).padStart(2, "0")}`;
   }
 
+  let skipVisible = false;
+
+  function setSkipVisible(visible) {
+    if (!els.skip || skipVisible === visible) return;
+    skipVisible = visible;
+    els.skip.hidden = !visible;
+    els.skip.disabled = false;
+  }
+
   function updateTurnLabel() {
     if (!els.turn) return;
     const turn = currentTurn;
     if (!turn || !turn.order || turn.order.length === 0) {
       els.turn.textContent = "—";
       els.turn.classList.remove("turn-mine");
+      setSkipVisible(false);
       return;
     }
     if (turn.free) {
       els.turn.textContent = "Свободный ход — может начать любой";
       els.turn.classList.remove("turn-mine");
+      setSkipVisible(false);
       return;
     }
     const current = turn.current;
     if (!current) {
       els.turn.textContent = "—";
       els.turn.classList.remove("turn-mine");
+      setSkipVisible(false);
       return;
     }
     const mine = Boolean(self && current.id === self.id);
@@ -305,6 +423,7 @@
     }
     els.turn.textContent = text;
     els.turn.classList.toggle("turn-mine", mine);
+    setSkipVisible(mine);
   }
 
   function renderTurn(turn) {
@@ -366,6 +485,7 @@
         applyLocation(event.location);
         if (previousSlug !== event.location.slug) {
           messageById.clear();
+          expandedSystemGroups.clear();
           hasMore = false;
           els.loadMore.hidden = true;
         }
@@ -393,6 +513,7 @@
         renderExits(event.exits);
         renderTurn(event.turn || null);
         messageById.clear();
+        expandedSystemGroups.clear();
         hasMore = false;
         els.loadMore.hidden = true;
         fetchHistory(null);
@@ -407,6 +528,7 @@
         break;
       }
       case "error": {
+        if (els.skip && !els.skip.hidden) els.skip.disabled = false;
         showEphemeralError(event.message || event.code);
         break;
       }
@@ -484,6 +606,33 @@
     ws.send(JSON.stringify({ type: "say", text }));
     els.input.value = "";
     els.input.focus();
+  });
+
+  if (els.skip) {
+    els.skip.addEventListener("click", () => {
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        showEphemeralError("Нет соединения — ход не пропущен");
+        return;
+      }
+      els.skip.disabled = true;
+      ws.send(JSON.stringify({ type: "skip" }));
+    });
+  }
+
+  // --- мобильная клавиатура ---
+
+  syncViewport();
+  if (visualViewport) {
+    visualViewport.addEventListener("resize", handleViewportChange);
+    visualViewport.addEventListener("scroll", handleViewportChange);
+  }
+  window.addEventListener("resize", handleViewportChange);
+  els.input.addEventListener("focus", () => {
+    handleViewportChange();
+    window.setTimeout(ensureInputVisible, 300);
+  });
+  els.input.addEventListener("blur", () => {
+    window.setTimeout(syncViewport, 100);
   });
 
   connect();

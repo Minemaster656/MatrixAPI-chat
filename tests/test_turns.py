@@ -348,6 +348,46 @@ def test_turn_timeout_announces_free_turn(register, client):
         assert resumed["current"]["handle"] == "alice"
 
 
+def test_skip_event_only_current_and_full_circle_frees(register, client, migrated):
+    register(handle="alice", display_name="Алиса")
+    with client.websocket_connect("/ws") as alice:
+        expect(alice, "hello")
+        expect(alice, "presence")
+        expect(alice, "turn")
+        register(handle="bob", display_name="Боб")
+        with client.websocket_connect("/ws") as bob:
+            expect(bob, "hello")
+            expect(bob, "presence")
+            expect(bob, "turn")
+            expect(alice, "presence")
+            expect(alice, "turn")
+
+            # Боб не может пропустить чужой ход.
+            bob.send_json({"type": "skip"})
+            error = expect(bob, "error")
+            assert error["code"] == "not_your_turn"
+            assert "Алиса" in error["message"]
+
+            # Алиса пропускает свой ход — ход переходит Бобу.
+            alice.send_json({"type": "skip"})
+            assert expect(alice, "turn")["turn"]["current"]["handle"] == "bob"
+            assert expect(bob, "turn")["turn"]["current"]["handle"] == "bob"
+
+            # Боб пропускает — полный круг, свободный ход.
+            bob.send_json({"type": "skip"})
+            free_turn = expect(alice, "turn")["turn"]
+            assert free_turn["free"] is True
+            assert free_turn["current"] is None
+            assert expect(bob, "turn")["turn"]["free"] is True
+
+            # В свободный ход пропускать нечего.
+            alice.send_json({"type": "skip"})
+            assert expect(alice, "error")["code"] == "no_turn"
+
+    rows = db_rows(migrated, "SELECT kind, text FROM messages ORDER BY id")
+    assert rows == []
+
+
 def test_move_appends_actor_to_end_of_new_location_queue(register, client, migrated):
     register(handle="alice", display_name="Алиса")
     with client.websocket_connect("/ws") as alice:

@@ -2,7 +2,7 @@
 <html lang="ru">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <title>{% block title %}MatrixAPI{% endblock %}</title>
     <link rel="stylesheet" href="{{ static_url('css/base.css') }}" />
     {% block head %}{% endblock %}
@@ -10,7 +10,19 @@
   <body class="{% block body_class %}{% endblock %}">
     <header class="topbar">
       <a class="brand" href="/">MatrixAPI</a>
-      <nav class="topnav">
+      <button
+        type="button"
+        class="nav-toggle"
+        id="nav-toggle"
+        aria-label="Меню"
+        aria-controls="topnav"
+        aria-expanded="false"
+      >
+        <span class="nav-toggle-bar"></span>
+        <span class="nav-toggle-bar"></span>
+        <span class="nav-toggle-bar"></span>
+      </button>
+      <nav class="topnav" id="topnav">
         {% if current_account %}
           <a class="nav-user" href="/profile/{{ current_account.handle }}">
             {% with account=current_account, size="sm" %}{% include "_avatar.html" %}{% endwith %}
@@ -31,6 +43,7 @@
     </header>
 
     {% block body %}{% endblock %}
+    <script src="{{ static_url('js/nav.js') }}"></script>
     {% block scripts %}{% endblock %}
   </body>
 </html>

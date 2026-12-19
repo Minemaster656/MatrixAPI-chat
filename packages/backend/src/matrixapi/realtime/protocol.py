@@ -114,6 +114,8 @@ async def _receive_loop(connection: Connection) -> None:
                 force_kind="emote" if event_type == "emote" else None,
                 force_comment=event_type == "comment",
             )
+        elif event_type == "skip":
+            await _handle_skip(connection)
         elif event_type == "action":
             action_name = data.get("action")
             if not isinstance(action_name, str) or not action_name:
@@ -209,6 +211,35 @@ async def _handle_message(
     )
     if kind in ("say", "emote"):
         await announce_turn(hub, turns, location)
+
+
+async def _handle_skip(connection: Connection) -> None:
+    app = connection.websocket.app
+    hub = app.state.hub
+    turns = app.state.turns
+    location = connection.location
+
+    await turns.refresh(location)
+    snapshot = turns.snapshot(location)
+    if snapshot is None or snapshot.free or snapshot.current is None:
+        await hub.send(
+            connection,
+            error_event("no_turn", "Сейчас свободный ход — пропускать нечего."),
+        )
+        return
+    if snapshot.current.id != connection.account.id:
+        await hub.send(
+            connection,
+            error_event(
+                "not_your_turn",
+                f"Сейчас не ваш ход. Ходит {snapshot.current.display_name}.",
+            ),
+        )
+        return
+    if not turns.skip_current(location):
+        await hub.send(connection, error_event("no_turn", "Пропускать нечего."))
+        return
+    await announce_turn(hub, turns, location)
 
 
 async def _handle_command(connection: Connection, text: str) -> None:
