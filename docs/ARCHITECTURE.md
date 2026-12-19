@@ -110,6 +110,7 @@ packages/
       types.py                      # Message, Me, Location, Turn, Account (dataclasses)
 examples/
   echo_bot.py
+  generic_bot.py
 tests/
   conftest.py test_smoke.py test_world.py test_accounts.py test_chat.py
   test_move.py test_bots.py test_turns.py test_library.py
@@ -328,9 +329,9 @@ class Hub:
 ### Конверты сервер → клиент
 
 ```jsonc
-// при подключении, адресно
-{"type": "hello",
- "self": {"id": 3, "kind": "human", "handle": "gleb", "display_name": "Глеб",
+ // при подключении, адресно
+ {"type": "hello",
+  "self": {"id": 3, "kind": "human", "handle": "gleb", "display_name": "Глеб",
           "avatar_url": "/avatars/8f3....webp", "accent_color": "#533483",
           "bio": "..."},
  "location": {"slug": "square", "name": "Площадь", "icon": "🏙",
@@ -372,6 +373,12 @@ class Hub:
 // эфемерный ответ только автору (справка, список выходов) — в историю не пишется
 {"type": "notice", "text": "Выходы: tavern (Таверна). Перейти: /go <slug>"}
 
+// ответ на запрос профиля другого актора — адресно запрашившему
+{"type": "profile", "id": 1, "account": {"id": 7, "kind": "human", "handle": "alice",
+                                        "display_name": "Алиса", "bio": "...",
+                                        "avatar_url": "...", "accent_color": "#aa5533"}}
+// account: null — если актер не найден
+
 // ошибка — адресно
 {"type": "error", "code": "no_exit", "message": "Нет выхода в tavern"}
 ```
@@ -384,6 +391,8 @@ class Hub:
 {"type": "comment", "text": "оос заметка"}             // явный нон-РП комментарий
 {"type": "skip"}                                        // пропустить свой ход
 {"type": "action",  "action": "move", "target": "tavern"}
+{"type": "profile", "id": 1, "handle": "alice"}         // профиль по handle
+{"type": "profile", "id": 2, "account_id": 7}           // профиль по id
 {"type": "ping"}
 ```
 
@@ -550,6 +559,7 @@ API:
 | `bot.turn` | текущий `Turn` (`order`, `current`, `free`, `deadline`, `remaining`, `is_mine`) |
 | `bot.move(slug)` | перейти в соседнюю локацию вне контекста |
 | `bot.look()` / `bot.whereami()` | осмотреться / текущая локация |
+| `bot.profile(*, account_id=None, handle=None, timeout=None)` | публичные данные актора по id/handle → `Account | None` |
 | `bot.run()` | блокирующий запуск |
 | `await bot.start()` / `await bot.close()` | встраивание в свой event loop |
 
@@ -560,6 +570,9 @@ API:
 бот шлёт `error` (`unauthorized`) и `disconnect`, дальше не переподключается.
 
 Пример в `examples/echo_bot.py` — эхо-бот, который здоровается и уходит в таверну.
+Основа для своего развёртываемого персонажа — `examples/generic_bot.py`
+(конфиг из окружения, логирование, команды `/help`/`/profile`/`/go`,
+корректное завершение по сигналу).
 
 ---
 

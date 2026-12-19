@@ -345,6 +345,34 @@ def test_ws_bot_hello_say_emote_and_move(register, client, csrf, migrated):
     assert all("/go" not in text for _, text in rows)
 
 
+def test_ws_bot_profile_lookup(register, client, csrf):
+    register(handle="alice", display_name="Алиса")
+    token = extract_token(create_bot(client, csrf))
+
+    with client.websocket_connect(
+        "/ws/bot", headers={"authorization": f"Bearer {token}"}
+    ) as ws:
+        hello = ws.receive_json()
+        assert hello["type"] == "hello"
+
+        ws.send_json({"type": "profile", "id": 1, "handle": "alice"})
+        resp = expect(ws, "profile")
+        assert resp["id"] == 1
+        assert resp["account"]["handle"] == "alice"
+        assert resp["account"]["display_name"] == "Алиса"
+        assert resp["account"]["kind"] == "human"
+
+        ws.send_json({"type": "profile", "id": 2, "handle": "несуществующий"})
+        resp = expect(ws, "profile")
+        assert resp["id"] == 2
+        assert resp["account"] is None
+
+        ws.send_json({"type": "profile", "id": 3, "account_id": hello["self"]["id"]})
+        resp = expect(ws, "profile")
+        assert resp["id"] == 3
+        assert resp["account"]["handle"] == hello["self"]["handle"]
+
+
 def test_ws_bot_query_token_and_human_presence(register, client, csrf):
     register(handle="alice", display_name="Алиса")
     token = extract_token(create_bot(client, csrf))

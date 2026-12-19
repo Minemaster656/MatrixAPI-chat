@@ -25,6 +25,7 @@ class Account:
     kind: str
     handle: str
     display_name: str
+    bio: str = ""
     avatar_url: str | None = None
     accent_color: str = "#533483"
 
@@ -35,6 +36,7 @@ class Account:
             kind=str(data.get("kind", "human")),
             handle=str(data.get("handle", "")),
             display_name=str(data.get("display_name", "")),
+            bio=str(data.get("bio", "")),
             avatar_url=data.get("avatar_url"),
             accent_color=str(data.get("accent_color", "#533483")),
         )

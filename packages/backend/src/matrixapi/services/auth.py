@@ -125,6 +125,22 @@ async def authenticate(
     return account
 
 
+async def get_account(
+    session: AsyncSession,
+    *,
+    account_id: int | None = None,
+    handle: str | None = None,
+) -> Account | None:
+    """Ищет аккаунт по id или handle. Возвращает только публичные поля через account_public."""
+    if account_id is not None and not isinstance(account_id, bool):
+        return await session.get(Account, account_id)
+    if isinstance(handle, str) and handle.strip():
+        return await session.scalar(
+            select(Account).where(Account.handle == normalize_handle(handle))
+        )
+    return None
+
+
 async def change_password(
     session: AsyncSession,
     account: Account,

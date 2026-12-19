@@ -82,6 +82,8 @@ class Bot:
         self._closing = False
         self._connected = asyncio.Event()
         self._stopped = asyncio.Event()
+        self._profile_seq: int = 0
+        self._profile_pending: dict[int, asyncio.Future[Account | None]] = {}
 
     # --- регистрация обработчиков ---
 
@@ -168,6 +170,41 @@ class Bot:
 
     async def move(self, slug: str) -> None:
         self._enqueue({"type": "action", "action": "move", "target": slug})
+
+    def _next_profile_seq(self) -> int:
+        self._profile_seq += 1
+        return self._profile_seq
+
+    async def profile(
+        self,
+        *,
+        account_id: int | None = None,
+        handle: str | None = None,
+        timeout: float | None = None,
+    ) -> Account | None:
+        """Запросить публичные данные профиля другого актора по ``account_id`` или ``handle``.
+
+        Возвращает ``Account`` или ``None``, если актор не найден. Сервер отвечает
+        на том же WebSocket-соединении событием ``profile``.
+        """
+        if (account_id is None) == (handle is None):
+            raise ValueError("Нужно указать либо account_id, либо handle")
+        req_id = self._next_profile_seq()
+        loop = asyncio.get_running_loop()
+        future: asyncio.Future[Account | None] = loop.create_future()
+        self._profile_pending[req_id] = future
+        payload: dict[str, Any] = {"type": "profile", "id": req_id}
+        if account_id is not None:
+            payload["account_id"] = account_id
+        else:
+            payload["handle"] = handle
+        self._enqueue(payload)
+        try:
+            if timeout is not None:
+                return await asyncio.wait_for(future, timeout)
+            return await future
+        finally:
+            self._profile_pending.pop(req_id, None)
 
     # --- жизненный цикл ---
 
@@ -423,6 +460,21 @@ class Bot:
                     await self._dispatch_turn(turn)
             elif event_type == "notice":
                 await self._dispatch("notice", Notice(str(data.get("text", ""))))
+            elif event_type == "profile":
+                req_id = data.get("id")
+                future = (
+                    self._profile_pending.pop(req_id, None)
+                    if req_id is not None
+                    else None
+                )
+                account_data = data.get("account")
+                account = (
+                    Account.from_public(account_data)
+                    if isinstance(account_data, dict)
+                    else None
+                )
+                if future is not None and not future.done():
+                    future.set_result(account)
             elif event_type == "error":
                 await self._dispatch(
                     "error",

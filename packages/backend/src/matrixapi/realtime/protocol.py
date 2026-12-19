@@ -6,6 +6,7 @@
 
 import json
 import logging
+from typing import Any
 
 from fastapi import WebSocket, WebSocketDisconnect
 
@@ -16,6 +17,7 @@ from matrixapi.intents.slash import SLASH_RESOLVER
 from matrixapi.realtime.connection import Connection
 from matrixapi.realtime.turn_events import announce_turn
 from matrixapi.schemas.ws import (
+    account_public,
     error_event,
     exit_public,
     hello_event,
@@ -24,6 +26,7 @@ from matrixapi.schemas.ws import (
     presence_event,
     turn_public,
 )
+from matrixapi.services.auth import get_account
 from matrixapi.services.chat import (
     ChatError,
     create_message,
@@ -143,6 +146,8 @@ async def _receive_loop(connection: Connection) -> None:
                 if key not in ("type", "action")
             }
             await run_action(connection, action_name, payload)
+        elif event_type == "profile":
+            await _handle_profile(connection, data)
         else:
             await _error(
                 connection, "unknown_event", f"Неизвестный тип события: {event_type!r}"
@@ -258,6 +263,21 @@ async def _handle_skip(connection: Connection) -> None:
         return
     await _persist_turn(app, location, turns)
     await announce_turn(hub, turns, location)
+
+
+async def _handle_profile(connection: Connection, data: dict) -> None:
+    app = connection.websocket.app
+    req_id = data.get("id")
+    account_id = data.get("account_id")
+    handle = data.get("handle")
+    async with app.state.session_factory() as session:
+        account = await get_account(session, account_id=account_id, handle=handle)
+    reply: dict[str, Any] = {"type": "profile", "id": req_id}
+    if account is not None:
+        reply["account"] = account_public(account)
+    else:
+        reply["account"] = None
+    await connection.websocket.send_json(reply)
 
 
 async def _handle_command(connection: Connection, text: str) -> None:

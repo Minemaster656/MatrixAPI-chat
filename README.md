@@ -103,6 +103,21 @@ uv run matrixapi                 # данные в ~/.local/share/matrixapi
 MATRIXAPI_BOT_TOKEN=mtx_... uv run python examples/echo_bot.py
 ```
 
+Готовая основа для своего развёртываемого бота — `examples/generic_bot.py`
+(конфиг из окружения, логирование, команды `/help`/`/profile`/`/go`,
+корректное завершение):
+
+```bash
+MATRIXAPI_BOT_TOKEN=mtx_... uv run python examples/generic_bot.py
+```
+
+Обе команды тоже доступны в Docker профилем `bots`:
+
+```bash
+MATRIXAPI_BOT_TOKEN=mtx_... docker compose --profile bots up --build -d   # echo-bot
+MATRIXAPI_GENERIC_BOT_TOKEN=mtx_... docker compose --profile bots up --build -d   # generic-bot
+```
+
 Пример библиотеки:
 
 ```python
@@ -115,6 +130,9 @@ async def on_message(msg: mxb.Message):
     if "привет" in msg.text.lower():
         await msg.send("привет. *осматривается*")
         await msg.move("tavern")
+
+# Профиль другого актора (по handle или id):
+account = await bot.profile(handle="alice")
 
 @bot.on_my_turn
 async def on_my_turn(turn: mxb.Turn):

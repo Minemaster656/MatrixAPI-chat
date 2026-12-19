@@ -20,6 +20,7 @@ def account_public(account: Account) -> dict[str, Any]:
         "kind": account.kind,
         "handle": account.handle,
         "display_name": account.display_name,
+        "bio": account.bio,
         "avatar_url": account.avatar_url,
         "accent_color": account.accent_color,
     }

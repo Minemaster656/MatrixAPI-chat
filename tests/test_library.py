@@ -209,6 +209,63 @@ async def test_message_emote_handlers_and_message_methods():
             await bot.close()
 
 
+async def test_profile_lookup_by_handle_and_by_id():
+    received: list[dict] = []
+
+    async def handler(ws):
+        await ws.send(json.dumps(HELLO))
+        while True:
+            raw = await ws.recv()
+            data = json.loads(raw)
+            received.append(data)
+            req_id = data.get("id")
+            if data.get("type") == "profile":
+                if data.get("handle") == "alice":
+                    await ws.send(
+                        json.dumps({"type": "profile", "id": req_id, "account": ALICE})
+                    )
+                elif data.get("account_id") == 2:
+                    await ws.send(
+                        json.dumps({"type": "profile", "id": req_id, "account": ALICE})
+                    )
+                else:
+                    await ws.send(
+                        json.dumps({"type": "profile", "id": req_id, "account": None})
+                    )
+
+    async with serve(handler, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        bot = mxb.Bot(f"ws://127.0.0.1:{port}/ws/bot", "mtx_test")
+        await bot.start()
+        try:
+            await bot.wait_until_ready(timeout=3)
+
+            alice_by_handle = await bot.profile(handle="alice", timeout=3)
+            assert alice_by_handle is not None
+            assert alice_by_handle.handle == "alice"
+            assert alice_by_handle.display_name == "Алиса"
+            assert alice_by_handle.bio == ""
+
+            alice_by_id = await bot.profile(account_id=2, timeout=3)
+            assert alice_by_id is not None
+            assert alice_by_id.id == 2
+
+            missing = await bot.profile(handle="nope", timeout=3)
+            assert missing is None
+
+            # Оба идентификатора сразу — ошибка валидации клиента.
+            try:
+                await bot.profile(account_id=2, handle="alice")
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("ожидалась ошибка при двух идентификаторах")
+
+            assert any(d["type"] == "profile" for d in received)
+        finally:
+            await bot.close()
+
+
 async def test_presence_notice_error_and_event_decorator():
     presence_events: list[mxb.Presence] = []
     notices: list[mxb.Notice] = []

@@ -23,5 +23,18 @@ services:
       MATRIXAPI_BOT_TOKEN: ${MATRIXAPI_BOT_TOKEN:?Укажите токен бота из /bots}
     restart: unless-stopped
 
+  generic-bot:
+    build: .
+    profiles: ["bots"]
+    depends_on:
+      backend:
+        condition: service_healthy
+    command: ["python", "examples/generic_bot.py"]
+    environment:
+      MATRIXAPI_WS_URL: ws://backend:33217/ws/bot
+      MATRIXAPI_BOT_TOKEN: ${MATRIXAPI_GENERIC_BOT_TOKEN:?Укажите токен бота из /bots}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    restart: unless-stopped
+
 volumes:
   matrixapi-data:
