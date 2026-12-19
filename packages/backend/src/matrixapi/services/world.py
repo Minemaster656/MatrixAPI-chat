@@ -18,6 +18,14 @@ HEX_COLOR_RE = re.compile(r"^#[0-9a-f]{6}$")
 EDGES_FILENAME = "edges.json"
 NAME_MAX = 64
 ICON_MAX = 255
+ICON_URL_MAX = 2048
+ICON_DATA_MAX = 4 * 1024 * 1024
+ICON_DATA_RE = re.compile(
+    r"^data:image/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$",
+    re.IGNORECASE,
+)
+ICON_RAW_PNG_PREFIX = "iVBORw0KGgo"
+ICON_BASE64_RE = re.compile(r"^[A-Za-z0-9+/]+={0,2}$")
 LABEL_MAX = 64
 
 
@@ -136,10 +144,73 @@ def _required_str(data: dict[str, Any], key: str, filename: str) -> str:
     return value.strip()
 
 
+def is_raw_png_base64(icon: str | None) -> bool:
+    """PNG, сохранённый в JSON просто base64-строкой без data:-префикса."""
+    if not isinstance(icon, str):
+        return False
+    value = icon.strip()
+    return value.startswith(ICON_RAW_PNG_PREFIX) and bool(ICON_BASE64_RE.match(value))
+
+
+def is_image_icon(icon: str | None) -> bool:
+    """Иконка-картинка: data:image/... (base64), URL/путь или raw PNG base64."""
+    if not isinstance(icon, str):
+        return False
+    value = icon.strip()
+    if is_raw_png_base64(value):
+        return True
+    return value.lower().startswith(("data:image/", "http://", "https://")) or (
+        value.startswith("/")
+    )
+
+
+def icon_src(icon: str | None) -> str:
+    """Значение для <img src>: raw PNG base64 дополняется data:-префиксом."""
+    if isinstance(icon, str) and is_raw_png_base64(icon):
+        return f"data:image/png;base64,{icon.strip()}"
+    return icon or ""
+
+
 def _color(data: dict[str, Any], key: str, filename: str) -> str:
     value = _required_str(data, key, filename).lower()
     if not HEX_COLOR_RE.match(value):
         raise WorldError(f"{filename}: поле {key!r} должно быть цветом #rrggbb")
+    return value
+
+
+def _validate_icon(value: Any, filename: str) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise WorldError(f"{filename}: поле 'icon' должно быть строкой или null")
+    stripped = value.strip()
+    if stripped.lower().startswith("data:"):
+        if not ICON_DATA_RE.match(stripped):
+            raise WorldError(
+                f"{filename}: иконка должна быть data:image/png;base64,... "
+                "(или другого растрового image/png|jpeg|webp|gif)"
+            )
+        if len(stripped) > ICON_DATA_MAX:
+            raise WorldError(
+                f"{filename}: иконка (base64) длиннее {ICON_DATA_MAX} символов"
+            )
+        return stripped
+    if stripped.startswith(ICON_RAW_PNG_PREFIX):
+        if not ICON_BASE64_RE.match(stripped):
+            raise WorldError(f"{filename}: иконка содержит некорректный base64 PNG")
+        if len(stripped) > ICON_DATA_MAX:
+            raise WorldError(
+                f"{filename}: иконка (base64) длиннее {ICON_DATA_MAX} символов"
+            )
+        return stripped
+    if stripped.lower().startswith(("http://", "https://")) or stripped.startswith("/"):
+        if len(stripped) > ICON_URL_MAX:
+            raise WorldError(
+                f"{filename}: ссылка-иконка длиннее {ICON_URL_MAX} символов"
+            )
+        return stripped
+    if len(value) > ICON_MAX:
+        raise WorldError(f"{filename}: иконка длиннее {ICON_MAX} символов")
     return value
 
 
@@ -162,12 +233,7 @@ def _load_location(path: Path) -> Location:
     name = _required_str(data, "name", filename)
     if len(name) > NAME_MAX:
         raise WorldError(f"{filename}: название длиннее {NAME_MAX} символов")
-    icon = data.get("icon")
-    if icon is not None:
-        if not isinstance(icon, str):
-            raise WorldError(f"{filename}: поле 'icon' должно быть строкой или null")
-        if len(icon) > ICON_MAX:
-            raise WorldError(f"{filename}: иконка длиннее {ICON_MAX} символов")
+    icon = _validate_icon(data.get("icon"), filename)
     return Location(
         slug=slug,
         name=name,

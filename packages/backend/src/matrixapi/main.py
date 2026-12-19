@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
@@ -13,6 +14,23 @@ from matrixapi.realtime.hub import Hub
 from matrixapi.realtime.turn_events import announce_turn
 from matrixapi.realtime.turns import TurnManager
 from matrixapi.services.world import load_world
+
+
+class MultiStaticFiles(StaticFiles):
+    """Отдаёт файл из первого каталога, в котором он есть.
+
+    Порядок каталогов: сначала пользовательский ``<data_dir>/static`` (может
+    переопределять встроенные файлы), затем встроенный ``matrixapi/static``.
+    """
+
+    def __init__(self, *directories: Path, **kwargs):
+        dirs = [str(directory) for directory in directories]
+        super().__init__(directory=dirs[0], check_dir=False, **kwargs)
+        self.all_directories = dirs
+
+    async def check_config(self) -> None:
+        # Каталоги создаются в lifespan (ensure_dirs), а не при сборке приложения.
+        return None
 
 
 @asynccontextmanager
@@ -61,7 +79,11 @@ def create_app() -> FastAPI:
         https_only=settings.session_https_only,
     )
 
-    app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+    app.mount(
+        "/static",
+        MultiStaticFiles(settings.static_dir, PACKAGE_DIR / "static"),
+        name="static",
+    )
     # check_dir=False: папка создаётся в lifespan, а не при сборке приложения
     app.mount(
         "/avatars",

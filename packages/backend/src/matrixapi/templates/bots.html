@@ -13,6 +13,7 @@
     <h1>Боты</h1>
 
     {% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
+    {% if saved == "bot" %}<div class="alert alert-ok">Бот сохранён.</div>{% endif %}
 
     {% if new_token %}
       <section class="card token-card">
@@ -34,8 +35,10 @@
 
     <section class="card">
       <h2>Новый бот</h2>
-      <form method="post" action="/bots" class="form">
+      <form method="post" action="/bots" enctype="multipart/form-data" class="form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+
+        {% with avatar_account=none, avatar_size="lg", avatar_output_size=avatar_output_size|default(512) %}{% include "_avatar_field.html" %}{% endwith %}
 
         <label class="field">
           <span>Логин</span>
@@ -78,7 +81,7 @@
                   <span class="muted">
                     @{{ bot.handle }}
                     {% if bot_location %}
-                      · {{ bot_location.icon or "" }} {{ bot_location.name }}
+                      · {% if bot_location.icon %}{% with icon=bot_location.icon %}{% include "_location_icon.html" %}{% endwith %} {% endif %}{{ bot_location.name }}
                     {% else %}
                       · вне локаций
                     {% endif %}
@@ -87,6 +90,9 @@
                 </span>
               </a>
               <div class="bot-actions">
+                <a class="button button-sm button-ghost" href="/bots/{{ bot.id }}/edit">
+                  Редактировать
+                </a>
                 <form method="post" action="/bots/{{ bot.id }}/token" class="inline">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
                   <button type="submit" class="button button-sm button-ghost">
@@ -111,4 +117,8 @@
       {% endif %}
     </section>
   </main>
+{% endblock %}
+
+{% block scripts %}
+  <script src="{{ url_for('static', path='js/avatar-crop.js') }}" defer></script>
 {% endblock %}

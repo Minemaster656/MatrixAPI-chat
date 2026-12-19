@@ -39,6 +39,7 @@ async def create_bot(
     accent_color: str = "#533483",
     world: World,
     spawn_location: str = "square",
+    avatar_path: str | None = None,
 ) -> tuple[Account, str]:
     """Создаёт бота от имени человека. Возвращает (аккаунт бота, токен)."""
     if developer.is_bot:
@@ -66,6 +67,7 @@ async def create_bot(
         developer_id=developer.id,
         token_hash=hash_token(token),
         current_location_slug=spawn_location,
+        avatar_path=avatar_path,
     )
     session.add(bot)
     try:

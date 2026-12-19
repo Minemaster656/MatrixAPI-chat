@@ -20,7 +20,7 @@
   <main class="play" id="play">
     <aside class="play-side card">
       <div class="loc-head">
-        <span class="loc-icon" id="loc-icon">{{ location.icon or "" if location else "" }}</span>
+        <span class="loc-icon" id="loc-icon">{% if location %}{% with icon=location.icon %}{% include "_location_icon.html" %}{% endwith %}{% endif %}</span>
         <h1 class="loc-name" id="loc-name">{{ location.name if location else "Локация не найдена" }}</h1>
       </div>
 

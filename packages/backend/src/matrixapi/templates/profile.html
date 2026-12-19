@@ -23,7 +23,7 @@
           <p class="handle">@{{ profile.handle }}</p>
           <p class="muted">
             {% if location %}
-              в локации: {{ location.icon or "" }} {{ location.name }}
+              в локации: {% if location.icon %}{% with icon=location.icon %}{% include "_location_icon.html" %}{% endwith %} {% endif %}{{ location.name }}
             {% else %}
               вне локаций
             {% endif %}

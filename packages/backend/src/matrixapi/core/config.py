@@ -55,6 +55,11 @@ class Settings(BaseSettings):
         return self.data_dir / "locations"
 
     @property
+    def static_dir(self) -> Path:
+        """Пользовательская статика инстанса: отдаётся вместе со встроенной."""
+        return self.data_dir / "static"
+
+    @property
     def edges_file(self) -> Path:
         return self.locations_dir / "edges.json"
 
@@ -62,6 +67,7 @@ class Settings(BaseSettings):
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.avatars_dir.mkdir(parents=True, exist_ok=True)
         self.locations_dir.mkdir(parents=True, exist_ok=True)
+        self.static_dir.mkdir(parents=True, exist_ok=True)
 
 
 @lru_cache

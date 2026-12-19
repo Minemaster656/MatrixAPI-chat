@@ -1,0 +1,70 @@
+{% set subject = avatar_account if avatar_account is defined else none %}
+{% set size = avatar_size|default('lg') %}
+{% set output_size = avatar_output_size|default(512) %}
+<div
+  class="avatar-field"
+  data-avatar-crop
+  data-avatar-output-size="{{ output_size }}"
+>
+  <div class="avatar-row">
+    <div
+      class="profile-avatar avatar-current"
+      style="--avatar-bg: {{ subject.accent_color if subject else '#533483' }}"
+    >
+      {% if subject %}
+        {% with account=subject, size=size %}{% include "_avatar.html" %}{% endwith %}
+      {% else %}
+        <span
+          class="avatar avatar-{{ size }} avatar-fallback"
+          style="--avatar-bg: #533483"
+          aria-hidden="true"
+        >?</span>
+      {% endif %}
+    </div>
+    <label class="field">
+      <span>Аватар</span>
+      <input
+        type="file"
+        name="avatar"
+        accept="image/*"
+        data-avatar-input
+      />
+      <small class="muted">
+        Квадрат {{ output_size }}×{{ output_size }}, WebP. Выберите изображение —
+        его можно подвинуть и обрезать прямо в браузере.
+      </small>
+    </label>
+  </div>
+
+  <div class="avatar-crop" data-avatar-editor hidden>
+    <div class="avatar-crop-stage">
+      <canvas
+        class="avatar-crop-canvas"
+        width="320"
+        height="320"
+        data-avatar-canvas
+        aria-label="Предпросмотр и обрезка аватара"
+      ></canvas>
+      <span class="avatar-crop-ring" aria-hidden="true"></span>
+    </div>
+    <div class="avatar-crop-controls">
+      <label class="avatar-crop-zoom">
+        <span>Масштаб</span>
+        <input type="range" min="1" max="4" step="0.01" value="1" data-avatar-zoom />
+      </label>
+      <div class="avatar-crop-buttons">
+        <button type="button" class="button button-sm button-ghost" data-avatar-rotate>
+          Повернуть
+        </button>
+        <button type="button" class="button button-sm button-ghost" data-avatar-reset>
+          Сбросить
+        </button>
+      </div>
+      <p class="muted avatar-crop-hint">
+        Перетащите изображение мышью или пальцем, чтобы выбрать область.
+        Круг показывает, как аватар будет выглядеть в профиле.
+      </p>
+      <p class="avatar-crop-error" data-avatar-error hidden></p>
+    </div>
+  </div>
+</div>

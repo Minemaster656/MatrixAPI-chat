@@ -1,0 +1,7 @@
+{%- if icon -%}
+  {%- if is_image_icon(icon) -%}
+    <img class="loc-icon-img {{ icon_class|default('') }}" src="{{ icon_src(icon) }}" alt="" loading="lazy" />
+  {%- else -%}
+    <span class="loc-icon-text {{ icon_class|default('') }}">{{ icon }}</span>
+  {%- endif -%}
+{%- endif -%}

@@ -5,6 +5,7 @@ from fastapi import Request
 from fastapi.templating import Jinja2Templates
 
 from matrixapi.core.security import get_csrf_token
+from matrixapi.services.world import icon_src, is_image_icon
 
 PACKAGE_DIR = Path(__file__).resolve().parent.parent
 
@@ -21,6 +22,8 @@ templates = Jinja2Templates(
     directory=PACKAGE_DIR / "templates",
     context_processors=[_context_processor],
 )
+templates.env.globals["is_image_icon"] = is_image_icon
+templates.env.globals["icon_src"] = icon_src
 
 
 def render(

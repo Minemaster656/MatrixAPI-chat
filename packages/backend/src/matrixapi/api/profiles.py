@@ -26,10 +26,18 @@ def _settings_page(
     saved: str | None = None,
     status_code: int = status.HTTP_200_OK,
 ):
+    app_settings = getattr(request.app.state, "settings", None)
     return render(
         request,
         "settings.html",
-        {"account": account, "error": error, "saved": saved},
+        {
+            "account": account,
+            "error": error,
+            "saved": saved,
+            "avatar_output_size": (
+                app_settings.avatar_size if app_settings is not None else 512
+            ),
+        },
         status_code=status_code,
     )
 

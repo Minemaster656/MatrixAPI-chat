@@ -59,6 +59,37 @@
     return span;
   }
 
+  function isImageIcon(icon) {
+    if (typeof icon !== "string") return false;
+    const value = icon.trim();
+    return (
+      value.toLowerCase().startsWith("data:image/") ||
+      /^https?:\/\//i.test(value) ||
+      value.startsWith("/") ||
+      /^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(value)
+    );
+  }
+
+  function iconSrc(icon) {
+    const value = typeof icon === "string" ? icon.trim() : "";
+    if (/^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(value)) {
+      return `data:image/png;base64,${value}`;
+    }
+    return value;
+  }
+
+  function makeLocationIcon(icon, fallback = "") {
+    if (isImageIcon(icon)) {
+      const img = document.createElement("img");
+      img.className = "loc-icon-img";
+      img.src = iconSrc(icon);
+      img.alt = "";
+      img.loading = "lazy";
+      return img;
+    }
+    return document.createTextNode(icon || fallback);
+  }
+
   function profileLink(account, className) {
     const link = document.createElement("a");
     link.href = `/profile/${encodeURIComponent(account.handle)}`;
@@ -110,7 +141,7 @@
 
       const icon = document.createElement("span");
       icon.className = "exit-icon";
-      icon.textContent = exit.icon || "→";
+      icon.append(makeLocationIcon(exit.icon, "→"));
 
       const name = document.createElement("span");
       name.textContent = exit.name;
@@ -143,7 +174,10 @@
     root.style.setProperty("--text-primary", location.text_color);
     document.body.style.background = `linear-gradient(160deg, ${location.gradient_from}, ${location.gradient_to}) fixed`;
     els.locName.textContent = location.name;
-    els.locIcon.textContent = location.icon || "";
+    els.locIcon.replaceChildren();
+    if (location.icon) {
+      els.locIcon.append(makeLocationIcon(location.icon));
+    }
     document.title = `${location.name} — MatrixAPI`;
   }
 
