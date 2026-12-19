@@ -27,7 +27,7 @@
         </p>
         <pre class="token-box">{{ new_token }}</pre>
         <p class="muted token-hint">
-          Подключение: <code>ws://{{ request.url.netloc }}/ws/bot</code> с заголовком
+          Подключение: <code>{{ websocket_scheme(request.url.hostname) }}://{{ request.url.netloc }}/ws/bot</code> с заголовком
           <code>Authorization: Bearer &lt;токен&gt;</code>.
         </p>
       </section>
@@ -120,5 +120,5 @@
 {% endblock %}
 
 {% block scripts %}
-  <script src="{{ url_for('static', path='js/avatar-crop.js') }}" defer></script>
+  <script src="{{ static_url('js/avatar-crop.js') }}" defer></script>
 {% endblock %}

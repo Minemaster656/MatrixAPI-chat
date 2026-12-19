@@ -71,7 +71,7 @@
 {% endblock %}
 
 {% block scripts %}
-  <script src="{{ url_for('static', path='vendor/markdown-it.min.js') }}"></script>
-  <script src="{{ url_for('static', path='vendor/purify.min.js') }}"></script>
-  <script src="{{ url_for('static', path='js/chat.js') }}"></script>
+  <script src="{{ static_url('vendor/markdown-it.min.js') }}"></script>
+  <script src="{{ static_url('vendor/purify.min.js') }}"></script>
+  <script src="{{ static_url('js/chat.js') }}"></script>
 {% endblock %}
