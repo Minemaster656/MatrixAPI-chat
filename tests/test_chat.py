@@ -94,6 +94,16 @@ def test_ws_allows_same_origin(register, client):
         assert hello["type"] == "hello"
 
 
+def test_ws_allows_same_host_with_explicit_port(register, client):
+    """Прокси может передать Host без порта, а браузер — Origin с портом."""
+    register()
+    with client.websocket_connect(
+        "/ws", headers={"origin": "http://testserver:8080"}
+    ) as ws:
+        hello = ws.receive_json()
+        assert hello["type"] == "hello"
+
+
 def test_hello_presence_and_say(register, client, migrated):
     register(handle="alice", display_name="Алиса")
     with client.websocket_connect("/ws") as ws:
