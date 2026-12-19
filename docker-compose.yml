@@ -29,10 +29,13 @@ services:
     depends_on:
       backend:
         condition: service_healthy
-    command: ["python", "examples/generic_bot.py"]
+    command: ["generic-bot"]
     environment:
       MATRIXAPI_WS_URL: ws://backend:33217/ws/bot
-      MATRIXAPI_BOT_TOKEN: ${MATRIXAPI_GENERIC_BOT_TOKEN:?Укажите токен бота из /bots}
+      MATRIXAPI_BOT_TOKEN: ${MATRIXAPI_BOT_TOKEN:?Укажите токен бота из /bots}
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://host.docker.internal:9931}
+      LLM_MODEL: ${LLM_MODEL:-llm}
+      LLM_EMBEDDING_MODEL: ${LLM_EMBEDDING_MODEL:-embeddinggemma2}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     restart: unless-stopped
 

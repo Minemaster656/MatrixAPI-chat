@@ -111,6 +111,16 @@ packages/
 examples/
   echo_bot.py
   generic_bot.py
+bots/
+  generic-bot/          # отдельный подпроект: ИИ-агент (openai, python-dotenv)
+    pyproject.toml
+    src/generic_bot/
+      __init__.py
+      bot.py            # GenericBot(mxb.Bot) + агентский цикл
+      agent.py          # AIAgent: история -> chat.completions -> say
+      env.py            # загрузка/генерация .env
+      settings.py       # LLM_BASE_URL, LLM_MODEL, LLM_EMBEDDING_MODEL, ...
+      main.py           # точка входа (--env, сигналы)
 tests/
   conftest.py test_smoke.py test_world.py test_accounts.py test_chat.py
   test_move.py test_bots.py test_turns.py test_library.py
@@ -573,6 +583,33 @@ API:
 Основа для своего развёртываемого персонажа — `examples/generic_bot.py`
 (конфиг из окружения, логирование, команды `/help`/`/profile`/`/go`,
 корректное завершение по сигналу).
+
+Агентный бот с ИИ-моделью — отдельный подпроект `bots/generic-bot` (зависимости:
+`openai`, `python-dotenv`, `httpx`). При каждом своём ходе (`on_my_turn`) он:
+
+1. Собирает сообщения с последнего своего хода из локальной истории.
+2. Формирует промпт (системное сообщение + контекст сообщений).
+3. Вызывает `chat.completions.create` у модели `LLM_MODEL` (по умолчанию `llm`)
+   на `LLM_BASE_URL` (по умолчанию `http://localhost:9931`, openai-совместимый,
+   например llama.cpp).
+4. Отправляет полученный текст в чат через `bot.say()`.
+
+Эмбеддинги доступны через `agent.embed(text)` (модель `LLM_EMBEDDING_MODEL`,
+по умолчанию `embeddinggemma2`).
+
+Конфигурация через `.env` (аргумент `--env`; если файл пустой/отсутствует —
+генерируется шаблон):
+
+| Переменная | По умолчанию | Что |
+|---|---|---|
+| `MATRIXAPI_WS_URL` | `ws://localhost:33217/ws/bot` | WebSocket бота |
+| `MATRIXAPI_BOT_TOKEN` | — | Токен бота со страницы `/bots` |
+| `LLM_BASE_URL` | `http://localhost:9931` | OpenAI-совместимый API модели |
+| `LLM_MODEL` | `llm` | Имя чат-модели |
+| `LLM_EMBEDDING_MODEL` | `embeddinggemma2` | Имя модели эмбеддингов |
+| `LOG_LEVEL` | `INFO` | Уровень логов |
+
+Точка входа: `generic-bot` (скрипт из `pyproject.toml`).
 
 ---
 

@@ -6,14 +6,16 @@ requires-python = ">=3.14"
 dependencies = [
     "matrixapi",
     "matrixapibot",
+    "generic-bot",
 ]
 
 [tool.uv.workspace]
-members = ["packages/*"]
+members = ["packages/*", "bots/*"]
 
 [tool.uv.sources]
 matrixapi = { workspace = true }
 matrixapibot = { workspace = true }
+generic-bot = { workspace = true }
 
 [dependency-groups]
 dev = [

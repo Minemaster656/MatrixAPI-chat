@@ -328,6 +328,12 @@ class Bot:
                             "unauthorized",
                             f"Сервер отклонил подключение (HTTP {status_code})",
                         )
+                    elif 400 <= status_code < 500:
+                        fatal = True
+                        error = ServerError(
+                            "client_error",
+                            f"Сервер вернул HTTP {status_code} при подключении — проверьте URL и токен",
+                        )
                     else:
                         close_reason = f"HTTP {status_code}"
                 except (OSError, WebSocketException, asyncio.TimeoutError) as exc:

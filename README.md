@@ -111,11 +111,22 @@ MATRIXAPI_BOT_TOKEN=mtx_... uv run python examples/echo_bot.py
 MATRIXAPI_BOT_TOKEN=mtx_... uv run python examples/generic_bot.py
 ```
 
-Обе команды тоже доступны в Docker профилем `bots`:
+Агентный бот с ИИ-моделью (отдельный подпроект `bots/generic-bot`, зависимости:
+`openai`, `python-dotenv`) — агентский цикл: при своём ходе собирает сообщения
+с последнего своего хода, вызывает openai-совместимую модель (llama.cpp на
+`LLM_BASE_URL`, по умолчанию `http://localhost:9931`, модель `llm`; эмбеддинги —
+`embeddinggemma2`) и отправляет ответ в чат:
+
+```bash
+uv run generic-bot            # сгенерирует .env, если его нет
+uv run generic-bot --env ./my-bot.env
+```
+
+Обе команды доступны в Docker профилем `bots`:
 
 ```bash
 MATRIXAPI_BOT_TOKEN=mtx_... docker compose --profile bots up --build -d   # echo-bot
-MATRIXAPI_GENERIC_BOT_TOKEN=mtx_... docker compose --profile bots up --build -d   # generic-bot
+MATRIXAPI_BOT_TOKEN=mtx_... docker compose --profile bots up --build -d   # generic-bot (ИИ-агент)
 ```
 
 Пример библиотеки:
