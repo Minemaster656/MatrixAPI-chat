@@ -1,6 +1,7 @@
 import asyncio
 import sqlite3
 import time
+from contextlib import ExitStack
 from types import SimpleNamespace
 
 from matrixapi.realtime.turns import TurnManager
@@ -434,3 +435,84 @@ def test_move_appends_actor_to_end_of_new_location_queue(register, client, migra
             alice.send_json({"type": "say", "text": "спасибо"})
             assert expect(charlie, "message")["message"]["text"] == "спасибо"
             assert expect(charlie, "turn")["turn"]["current"]["handle"] == "charlie"
+
+
+def test_disconnect_removes_noncurrent_player_from_order(register, client):
+    register(handle="alice", display_name="Алиса")
+    with client.websocket_connect("/ws") as alice:
+        expect(alice, "hello")
+        expect(alice, "presence")
+        expect(alice, "turn")
+
+        register(handle="bob", display_name="Боб")
+        with client.websocket_connect("/ws") as bob:
+            expect(bob, "hello")
+            expect(bob, "presence")
+            expect(bob, "turn")
+            expect(alice, "presence")
+            expect(alice, "turn")
+
+        presence = expect(alice, "presence")
+        assert [o["handle"] for o in presence["occupants"]] == ["alice"]
+        turn = expect(alice, "turn")["turn"]
+        assert [o["handle"] for o in turn["order"]] == ["alice"]
+        assert turn["current"]["handle"] == "alice"
+
+
+def test_disconnect_current_player_passes_turn_to_online(register, client, migrated):
+    register(handle="alice", display_name="Алиса")
+    with client.websocket_connect("/ws") as alice:
+        hello = expect(alice, "hello")
+        assert hello["turn"]["current"]["handle"] == "alice"
+        expect(alice, "presence")
+        expect(alice, "turn")
+
+        register(handle="bob", display_name="Боб")
+        with client.websocket_connect("/ws") as bob:
+            expect(bob, "hello")
+            expect(bob, "presence")
+            expect(bob, "turn")
+            expect(alice, "presence")
+            expect(alice, "turn")
+
+            alice.close()
+
+            presence = expect(bob, "presence")
+            assert [o["handle"] for o in presence["occupants"]] == ["bob"]
+            turn = expect(bob, "turn")["turn"]
+            assert [o["handle"] for o in turn["order"]] == ["bob"]
+            assert turn["current"]["handle"] == "bob"
+            assert turn["free"] is False
+
+            bob.send_json({"type": "say", "text": "теперь мой ход"})
+            assert expect(bob, "message")["message"]["text"] == "теперь мой ход"
+            assert expect(bob, "turn")["turn"]["current"]["handle"] == "bob"
+
+    assert db_rows(migrated, 'SELECT location_slug, "order" FROM location_turns') == []
+
+
+def test_disconnect_keeps_player_with_another_connection(register, client):
+    register(handle="alice", display_name="Алиса")
+    with ExitStack() as stack:
+        first = stack.enter_context(client.websocket_connect("/ws"))
+        expect(first, "hello")
+        expect(first, "presence")
+        expect(first, "turn")
+
+        second = stack.enter_context(client.websocket_connect("/ws"))
+        hello = expect(second, "hello")
+        assert [o["handle"] for o in hello["turn"]["order"]] == ["alice"]
+        expect(second, "presence")
+        expect(second, "turn")
+        expect(first, "presence")
+        expect(first, "turn")
+
+        second.close()
+        presence = expect(first, "presence")
+        assert [o["handle"] for o in presence["occupants"]] == ["alice"]
+
+        first.send_json({"type": "say", "text": "я ещё здесь"})
+        assert expect(first, "message")["message"]["text"] == "я ещё здесь"
+        turn = expect(first, "turn")["turn"]
+        assert [o["handle"] for o in turn["order"]] == ["alice"]
+        assert turn["current"]["handle"] == "alice"

@@ -3,18 +3,16 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import select, text
+from sqlalchemy import text
 from starlette.middleware.sessions import SessionMiddleware
 
 from matrixapi.api import auth, bots, messages, pages, profiles, ws_bot, ws_human
 from matrixapi.core.config import get_settings
 from matrixapi.core.templating import PACKAGE_DIR
 from matrixapi.db.engine import create_engine, create_session_factory
-from matrixapi.db.models import Account
 from matrixapi.realtime.hub import Hub
 from matrixapi.realtime.turn_events import announce_turn
 from matrixapi.realtime.turns import TurnManager
-from matrixapi.services.turns import TurnRepository
 from matrixapi.services.world import load_world
 
 
@@ -63,13 +61,8 @@ async def lifespan(app: FastAPI):
 
     app.state.turns.on_expire = on_expire
 
-    # Восстановить состояние ходов из БД — таймер переживает перезапуск сервера.
-    async with app.state.session_factory() as session:
-        result = await session.execute(select(Account))
-        accounts = {account.id: account for account in result.scalars().all()}
-        for location_slug, data in await TurnRepository.load_all(session):
-            app.state.turns.restore(location_slug, accounts, data)
-
+    # Состояние ходов намеренно не восстанавливаем: после перезапуска сервера
+    # соединений ещё нет, а в очереди должны быть только онлайн-участники.
     yield
 
     await app.state.turns.close()

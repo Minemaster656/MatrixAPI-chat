@@ -58,7 +58,8 @@ class MoveAction:
         turns = ctx.turns
         if connection is not None:
             await hub.move(connection, target.slug)
-            turns.leave(old_slug, actor.id)
+            if not any(occupant.id == actor.id for occupant in hub.occupants(old_slug)):
+                turns.leave(old_slug, actor.id)
             turns.join(target.slug, actor)
 
         new_turn = turns.snapshot(target.slug)

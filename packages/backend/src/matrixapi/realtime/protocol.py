@@ -84,10 +84,19 @@ async def serve_connection(websocket: WebSocket, account: Account) -> None:
     finally:
         await hub.disconnect(connection)
         location_slug = connection.location
+        account_id = connection.account.id
+        still_online = any(
+            occupant.id == account_id for occupant in hub.occupants(location_slug)
+        )
+        left = not still_online and turns.leave(location_slug, account_id)
+        if left:
+            await _persist_turn(app, location_slug, turns)
         await hub.broadcast(
             location_slug,
             presence_event(location_slug, hub.occupants(location_slug)),
         )
+        if left:
+            await announce_turn(hub, turns, location_slug)
 
 
 async def _persist_turn(app, location: str, turns) -> None:
