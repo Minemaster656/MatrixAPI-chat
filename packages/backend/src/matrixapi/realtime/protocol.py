@@ -4,6 +4,7 @@
 готовый Account, а дальше логика чата и действий одинакова.
 """
 
+import asyncio
 import json
 import logging
 from typing import Any
@@ -82,21 +83,43 @@ async def serve_connection(websocket: WebSocket, account: Account) -> None:
     except WebSocketDisconnect:
         pass
     finally:
-        await hub.disconnect(connection)
-        location_slug = connection.location
-        account_id = connection.account.id
-        still_online = any(
-            occupant.id == account_id for occupant in hub.occupants(location_slug)
+        # Уборку выполняем отдельной задачей: при отмене receive-цикла
+        # (например, при закрытии сокета во время shutdown) SQLAlchemy не
+        # должна получить CancelledError посреди работы с соединением.
+        cleanup_task = asyncio.create_task(
+            _cleanup_connection(app, hub, turns, connection)
         )
-        left = not still_online and turns.leave(location_slug, account_id)
-        if left:
-            await _persist_turn(app, location_slug, turns)
-        await hub.broadcast(
-            location_slug,
-            presence_event(location_slug, hub.occupants(location_slug)),
-        )
-        if left:
-            await announce_turn(hub, turns, location_slug)
+        cancelled: asyncio.CancelledError | None = None
+        while True:
+            try:
+                await asyncio.shield(cleanup_task)
+                break
+            except asyncio.CancelledError as exc:
+                cancelled = exc
+                if cleanup_task.done():
+                    break
+        if cancelled is not None:
+            cleanup_task.result()
+            raise cancelled
+
+
+async def _cleanup_connection(app, hub, turns, connection: Connection) -> None:
+    """Удаляет соединение из комнаты и обновляет очередь и presence."""
+    await hub.disconnect(connection)
+    location_slug = connection.location
+    account_id = connection.account.id
+    still_online = any(
+        occupant.id == account_id for occupant in hub.occupants(location_slug)
+    )
+    left = not still_online and turns.leave(location_slug, account_id)
+    if left:
+        await _persist_turn(app, location_slug, turns)
+    await hub.broadcast(
+        location_slug,
+        presence_event(location_slug, hub.occupants(location_slug)),
+    )
+    if left:
+        await announce_turn(hub, turns, location_slug)
 
 
 async def _persist_turn(app, location: str, turns) -> None:

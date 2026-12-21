@@ -452,11 +452,13 @@ def test_disconnect_removes_noncurrent_player_from_order(register, client):
             expect(alice, "presence")
             expect(alice, "turn")
 
-        presence = expect(alice, "presence")
-        assert [o["handle"] for o in presence["occupants"]] == ["alice"]
-        turn = expect(alice, "turn")["turn"]
-        assert [o["handle"] for o in turn["order"]] == ["alice"]
-        assert turn["current"]["handle"] == "alice"
+            bob.close()
+
+            presence = expect(alice, "presence")
+            assert [o["handle"] for o in presence["occupants"]] == ["alice"]
+            turn = expect(alice, "turn")["turn"]
+            assert [o["handle"] for o in turn["order"]] == ["alice"]
+            assert turn["current"]["handle"] == "alice"
 
 
 def test_disconnect_current_player_passes_turn_to_online(register, client, migrated):

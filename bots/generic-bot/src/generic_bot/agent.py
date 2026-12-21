@@ -19,6 +19,11 @@ SUMMARY_SYSTEM_PROMPT = (
     "Пиши в прошедшем времени, без markdown и без вступлений."
 )
 
+# Reasoning-модели тратят часть лимита на размышления, а с инструментами
+# ответ может быть длинным; при обрыве по лимиту пробуем ещё раз с большим.
+TURN_MAX_TOKENS = 16384
+SUMMARY_MAX_TOKENS = 8192
+
 
 class AIAgent:
     """Собирает контекст хода, вызывает модель и ведёт память."""
@@ -129,16 +134,15 @@ class AIAgent:
             user_content = self.build_turn_content()
             delta_len = len(self.memory.delta())
 
-        completion = await self._client.chat.completions.create(
+        text = await self._complete_text(
             model=self.settings.llm_model,
             messages=[
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_content},
             ],
             temperature=0.7,
-            max_tokens=500,
+            max_tokens=TURN_MAX_TOKENS,
         )
-        text = (completion.choices[0].message.content or "").strip()
 
         if text:
             async with self._memory_lock:
@@ -147,6 +151,41 @@ class AIAgent:
             self.schedule_compression()
 
         return text
+
+    async def _complete_text(
+        self,
+        *,
+        model: str,
+        messages: list[dict[str, str]],
+        temperature: float,
+        max_tokens: int,
+    ) -> str:
+        """Вызывает модель и переспрашивает, если ответ упёрся в лимит токенов."""
+        budget = max_tokens
+        for attempt in range(2):
+            completion = await self._client.chat.completions.create(
+                model=model,
+                messages=messages,
+                temperature=temperature,
+                max_tokens=budget,
+            )
+            choice = completion.choices[0]
+            text = (choice.message.content or "").strip()
+            if choice.finish_reason != "length":
+                return text
+            logger.warning(
+                "Ответ модели %s обрезан по лимиту %d токенов (попытка %d)",
+                model,
+                budget,
+                attempt + 1,
+            )
+            budget *= 2
+        logger.error(
+            "Ответ модели %s обрезан даже после увеличения лимита до %d токенов",
+            model,
+            budget,
+        )
+        return ""
 
     # --- сжатие памяти ---
 
@@ -199,16 +238,15 @@ class AIAgent:
         return await self._summarize_text(text)
 
     async def _summarize_text(self, text: str) -> str:
-        completion = await self._client.chat.completions.create(
+        summary = await self._complete_text(
             model=self.settings.llm_summary_model,
             messages=[
                 {"role": "system", "content": SUMMARY_SYSTEM_PROMPT},
                 {"role": "user", "content": "Сожми этот фрагмент:\n" + text},
             ],
             temperature=0.3,
-            max_tokens=400,
+            max_tokens=SUMMARY_MAX_TOKENS,
         )
-        summary = (completion.choices[0].message.content or "").strip()
         return summary or text
 
     # --- прочее ---
