@@ -83,7 +83,7 @@ class GenericBot(mxb.Bot):
     async def _on_my_turn(self, turn: mxb.Turn) -> None:
         logger.info("Мой ход! Осталось %.0f с", turn.remaining or 0)
         try:
-            reply = await self.agent.run_turn()
+            reply = await self.agent.run_turn(self)
         except Exception:
             logger.exception("Ошибка агента при генерации хода")
             return
