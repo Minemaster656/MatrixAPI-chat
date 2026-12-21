@@ -7,35 +7,50 @@ import logging
 import matrixapibot as mxb
 
 from .agent import AIAgent
+from .config import BotConfig
+from .memory import Memory, StoredMessage
 from .settings import Settings
 
 logger = logging.getLogger("generic_bot")
 
 
 class GenericBot(mxb.Bot):
-    """RP-бот с агентским циклом на openai-совместимой модели (llama.cpp и др.).
+    """RP-бот с агентским циклом на openai-совместимой модели.
 
-    При каждом своём ходе собирает сообщения с последнего своего хода, вызывает
-    модель и отправляет ответ в чат.
+    На каждом своём ходе собирает сообщения с предыдущего хода, добавляет
+    последние сообщения и пересказы памяти, вызывает модель и отправляет
+    ответ в чат.
     """
 
-    SYSTEM_PROMPT = (
-        "Ты персонаж в текстовом ролевом чате MatrixAPI. "
-        "Отвечай от первого лица, кратко и по существу, без markdown. "
-        "Говори только когда пришёл твой ход."
-    )
+    def __init__(
+        self,
+        settings: Settings,
+        config: BotConfig,
+        memory: Memory,
+    ) -> None:
+        self.settings = settings
+        self.config = config
+        self.memory = memory
 
-    def __init__(self, settings: Settings | None = None) -> None:
-        self.settings = settings or Settings()
-        if not self.settings.bot_token:
+        if not settings.bot_token:
             raise ValueError("MATRIXAPI_BOT_TOKEN не задан")
-        if not self.settings.bot_token.startswith("mtx_"):
+        if settings.bot_token == "mtx_...":
+            raise ValueError(
+                "MATRIXAPI_BOT_TOKEN всё ещё шаблонный — укажите токен со страницы /bots"
+            )
+        if not settings.bot_token.startswith("mtx_"):
             raise ValueError(
                 "MATRIXAPI_BOT_TOKEN должен начинаться с mtx_ (токен со страницы /bots)"
             )
-        super().__init__(self.settings.ws_url, self.settings.bot_token)
-        self.agent = AIAgent(self.settings)
-        self.greeted = False
+
+        ws_url = settings.ws_url.strip()
+        if not (ws_url.startswith("ws://") or ws_url.startswith("wss://")):
+            raise ValueError(
+                f"MATRIXAPI_WS_URL должен начинаться с ws:// или wss://, получено: {ws_url!r}"
+            )
+
+        super().__init__(ws_url, settings.bot_token)
+        self.agent = AIAgent(settings, config, memory)
 
         self.event(self._on_ready)
         self.on_message(self._on_message)
@@ -44,33 +59,43 @@ class GenericBot(mxb.Bot):
         self.on_disconnect(self._on_disconnect)
 
     async def _on_ready(self, me: mxb.Me) -> None:
+        self.agent.bot_name = me.display_name
         logger.info("Вошёл как %s (@%s), id=%s", me.display_name, me.handle, me.id)
 
     async def _on_message(self, msg: mxb.Message) -> None:
-        if self.me is not None and msg.author is not None and msg.author.id == self.me.id:
+        if (
+            self.me is not None
+            and msg.author is not None
+            and msg.author.id == self.me.id
+        ):
             return
-        self.agent.add_message(
-            author=msg.author.handle if msg.author else "неизвестно",
+
+        stored = StoredMessage(
+            author=msg.author.display_name if msg.author else "",
             text=msg.text,
             kind=msg.kind,
+            author_id=msg.author.id if msg.author else None,
             is_bot=False,
         )
+        bio = msg.author.bio if msg.author else ""
+        await self.agent.add_message(stored, bio=bio)
 
     async def _on_my_turn(self, turn: mxb.Turn) -> None:
         logger.info("Мой ход! Осталось %.0f с", turn.remaining or 0)
-        if not self.greeted:
-            self.greeted = True
-            await self.say("привет. *осматривается*")
-            return
         try:
-            reply = await self.agent.run_turn(self.SYSTEM_PROMPT)
-            if reply.strip():
-                await self.say(reply)
+            reply = await self.agent.run_turn()
         except Exception:
             logger.exception("Ошибка агента при генерации хода")
+            return
+        if reply.strip():
+            await self.say(reply)
 
     async def _on_error(self, error: mxb.ServerError) -> None:
         logger.error("Ошибка сервера [%s]: %s", error.code, error.message)
 
     async def _on_disconnect(self, info: mxb.Disconnect) -> None:
         logger.warning("Соединение потеряно (%s): %s", info.code, info.reason)
+
+    async def close(self) -> None:
+        await self.agent.close()
+        await super().close()

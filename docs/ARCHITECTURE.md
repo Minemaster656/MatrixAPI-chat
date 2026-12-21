@@ -116,11 +116,13 @@ bots/
     pyproject.toml
     src/generic_bot/
       __init__.py
-      bot.py            # GenericBot(mxb.Bot) + агентский цикл
-      agent.py          # AIAgent: история -> chat.completions -> say
-      env.py            # загрузка/генерация .env
-      settings.py       # LLM_BASE_URL, LLM_MODEL, LLM_EMBEDDING_MODEL, ...
-      main.py           # точка входа (--env, сигналы)
+      bot.py            # GenericBot(mxb.Bot): события -> агент -> say
+      agent.py          # AIAgent: промпт, дельта, память, фоновое сжатие
+      config.py         # config.json: персонаж, инструкции, лимиты памяти
+      memory.py         # memory.json: окно сообщений, пересказы, персонажи
+      env.py            # загрузка/дополнение .env
+      settings.py       # LLM_BASE_URL, LLM_MODEL, LLM_SUMMARY_MODEL, ...
+      main.py           # точка входа (<data-dir>, --dry-run, сигналы)
 tests/
   conftest.py test_smoke.py test_world.py test_accounts.py test_chat.py
   test_move.py test_bots.py test_turns.py test_library.py
@@ -585,20 +587,31 @@ API:
 корректное завершение по сигналу).
 
 Агентный бот с ИИ-моделью — отдельный подпроект `bots/generic-bot` (зависимости:
-`openai`, `python-dotenv`, `httpx`). При каждом своём ходе (`on_my_turn`) он:
+`openai`, `python-dotenv`, `httpx`). Запуск: `generic-bot <data-dir>`, где лежат
+`.env`, `config.json` и `memory.json`; отсутствующие файлы/ключи генерируются
+при старте, обновления версии сопровождаются предупреждением. Флаг `--dry-run`
+только создаёт/дополняет `.env` и `config.json` и выходит.
 
-1. Собирает сообщения с последнего своего хода из локальной истории.
-2. Формирует промпт (системное сообщение + контекст сообщений).
+При каждом своём ходе (`on_my_turn`) бот:
+
+1. Собирает системный промпт: общий шаблон + описание персонажа + особые
+   инструкции из `config.json` + таблица персонажей, участвующих в текущем окне
+   диалога, с описаниями (не участвующих — дропает из таблицы).
+2. Формирует user-сообщение: пересказы более ранних событий, последние
+   сообщения и блок «Сообщения с предыдущего хода» (`Имя: текст`).
 3. Вызывает `chat.completions.create` у модели `LLM_MODEL` (по умолчанию `llm`)
    на `LLM_BASE_URL` (по умолчанию `http://localhost:9931`, openai-совместимый,
    например llama.cpp).
-4. Отправляет полученный текст в чат через `bot.say()`.
+4. Отправляет текст в чат через `bot.say()` и сохраняет его в памяти.
+5. В фоне сжимает отвеченную историю: пока её больше `history.limit`, старые
+   пачки по `history.chunk_size` уходят отдельным запросом к
+   `LLM_SUMMARY_MODEL` с чистым контекстом; если пересказов больше
+   `history.max_chunks`, последние два мерджатся тем же пересказом.
 
 Эмбеддинги доступны через `agent.embed(text)` (модель `LLM_EMBEDDING_MODEL`,
 по умолчанию `embeddinggemma2`).
 
-Конфигурация через `.env` (аргумент `--env`; если файл пустой/отсутствует —
-генерируется шаблон):
+Переменные `.env` (недостающие ключи дописываются автоматически):
 
 | Переменная | По умолчанию | Что |
 |---|---|---|
@@ -606,6 +619,7 @@ API:
 | `MATRIXAPI_BOT_TOKEN` | — | Токен бота со страницы `/bots` |
 | `LLM_BASE_URL` | `http://localhost:9931` | OpenAI-совместимый API модели |
 | `LLM_MODEL` | `llm` | Имя чат-модели |
+| `LLM_SUMMARY_MODEL` | = `LLM_MODEL` | Модель для сжатия памяти |
 | `LLM_EMBEDDING_MODEL` | `embeddinggemma2` | Имя модели эмбеддингов |
 | `LOG_LEVEL` | `INFO` | Уровень логов |
 

@@ -112,14 +112,16 @@ MATRIXAPI_BOT_TOKEN=mtx_... uv run python examples/generic_bot.py
 ```
 
 Агентный бот с ИИ-моделью (отдельный подпроект `bots/generic-bot`, зависимости:
-`openai`, `python-dotenv`) — агентский цикл: при своём ходе собирает сообщения
-с последнего своего хода, вызывает openai-совместимую модель (llama.cpp на
-`LLM_BASE_URL`, по умолчанию `http://localhost:9931`, модель `llm`; эмбеддинги —
-`embeddinggemma2`) и отправляет ответ в чат:
+`openai`, `python-dotenv`) — агентский цикл: при своём ходе собирает дельту
+сообщений с предыдущего хода, добавляет последние сообщения и пересказы памяти,
+вызывает openai-совместимую модель (llama.cpp на `LLM_BASE_URL`, по умолчанию
+`http://localhost:9931`, модель `llm`; сжатие — `LLM_SUMMARY_MODEL`, эмбеддинги —
+`embeddinggemma2`) и отправляет ответ в чат. Всё состояние бота — `.env`,
+`config.json` и `memory.json` — лежит в его data-каталоге:
 
 ```bash
-uv run generic-bot            # сгенерирует .env, если его нет
-uv run generic-bot --env ./my-bot.env
+uv run generic-bot ./data/my-bot        # создаст недостающие .env/config.json/memory.json
+uv run generic-bot ./data/my-bot --dry-run  # только дополнить .env и config.json
 ```
 
 Обе команды доступны в Docker профилем `bots`:
