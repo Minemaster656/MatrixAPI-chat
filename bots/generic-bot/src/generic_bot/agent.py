@@ -18,6 +18,8 @@ if TYPE_CHECKING:
     import matrixapibot as mxb
 
 logger = logging.getLogger("generic_bot.agent")
+reasoning_logger = logging.getLogger("generic_bot.reasoning")
+tools_logger = logging.getLogger("generic_bot.tools")
 
 SUMMARY_SYSTEM_PROMPT = (
     "Ты кратко пересказываешь фрагменты ролевого чата. "
@@ -261,15 +263,20 @@ class AIAgent:
                 break
 
             tool_calls = list(message.tool_calls or ())
+            self._log_reasoning(message, include_content=bool(tool_calls))
             if not tool_calls:
                 reply = (message.content or "").strip()
                 break
 
             messages.append(self._assistant_message(message))
             for call in tool_calls:
+                tools_logger.info(
+                    "→ %s(%s)", call.function.name, call.function.arguments
+                )
                 result, ends_turn = await self._execute_tool(
                     bot, call.function.name, call.function.arguments
                 )
+                tools_logger.info("← %s: %s", call.function.name, result)
                 if ends_turn:
                     reply = result
                     break
@@ -375,6 +382,33 @@ class AIAgent:
             )
 
         return (f"Ошибка: неизвестный инструмент {name}.", False)
+
+    def _log_reasoning(
+        self, message: ChatCompletionMessage, *, include_content: bool
+    ) -> None:
+        """Пишет в лог размышления модели (отдельно от текста для чата)."""
+        parts: list[str] = []
+        for value in (
+            getattr(message, "reasoning_content", None),
+            getattr(message, "reasoning", None),
+        ):
+            if isinstance(value, str) and value.strip():
+                parts.append(value.strip())
+        extra = getattr(message, "model_extra", None)
+        if isinstance(extra, dict):
+            for key in ("reasoning_content", "reasoning"):
+                value = extra.get(key)
+                if isinstance(value, str) and value.strip():
+                    parts.append(value.strip())
+        if include_content and message.content and message.content.strip():
+            parts.append(message.content.strip())
+
+        seen: set[str] = set()
+        for part in parts:
+            if part in seen:
+                continue
+            seen.add(part)
+            reasoning_logger.info("%s", part)
 
     def _assistant_message(self, message: ChatCompletionMessage) -> dict[str, Any]:
         """Приводит ответ модели к формату сообщения для следующего запроса."""

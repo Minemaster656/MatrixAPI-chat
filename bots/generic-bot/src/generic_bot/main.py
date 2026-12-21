@@ -16,6 +16,36 @@ from .env import ensure_env, load_env
 from .memory import MEMORY_FILENAME, ensure_memory
 from .settings import Settings
 
+LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+RESET = "\033[0m"
+LOGGER_COLORS = {
+    "generic_bot.reasoning": "\033[90m",  # серый
+    "generic_bot.tools": "\033[32m",  # зелёный
+}
+
+
+class ColorFormatter(logging.Formatter):
+    """Красит строки логов по имени логгера, если вывод идёт в терминал."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        line = super().format(record)
+        color = LOGGER_COLORS.get(record.name)
+        if color:
+            return f"{color}{line}{RESET}"
+        return line
+
+
+def configure_logging() -> None:
+    handler = logging.StreamHandler(sys.stderr)
+    if sys.stderr.isatty():
+        handler.setFormatter(ColorFormatter(LOG_FORMAT))
+    else:
+        handler.setFormatter(logging.Formatter(LOG_FORMAT))
+    logging.basicConfig(
+        level=os.environ.get("LOG_LEVEL", "INFO"),
+        handlers=[handler],
+    )
+
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
@@ -47,11 +77,7 @@ def main() -> None:
     env_added = ensure_env(env_path)
     load_env(env_path)
 
-    logging.basicConfig(
-        level=os.environ.get("LOG_LEVEL", "INFO"),
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-        stream=sys.stderr,
-    )
+    configure_logging()
     log = logging.getLogger("generic_bot")
 
     if env_added:

@@ -1,11 +1,13 @@
 """Агентский цикл generic-бота: инструменты и правило «в чат — say или текст»."""
 
+import logging
 from types import SimpleNamespace
 
 import matrixapibot as mxb
 
 from generic_bot.agent import MAX_TOOL_ROUNDS, TOOLS, AIAgent
 from generic_bot.config import DEFAULT_CONFIG, BotConfig
+from generic_bot.main import LOGGER_COLORS, RESET, ColorFormatter
 from generic_bot.memory import Memory
 from generic_bot.settings import Settings
 
